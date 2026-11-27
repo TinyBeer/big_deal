@@ -8,6 +8,7 @@ const logger = require("./modules/lib/logger");
 
 const LOG_LEVEL_KEYS = ["debug", "info", "warn", "error"];
 const LOG_LEVEL_LABELS = { debug: "调试", info: "信息", warn: "警告", error: "错误" };
+const LOG_LEVEL_BUTTONS = { debug: "logDebug", info: "logInfo", warn: "logWarn", error: "logError" };
 const LOG_LEVEL_KEY = "logLevel";
 
 let initialLevelIdx = LOG_LEVEL_KEYS.indexOf(loadConfig(LOG_LEVEL_KEY));
@@ -130,10 +131,19 @@ ui.layout(
       </vertical>
 
       {/* 日志等级 */}
-      <horizontal marginTop="14" w="*" gravity="center_vertical">
-        <text text="日志等级" textSize="13sp" textColor={C.textDim} layout_weight="1" />
-        <spinner id="logLevel" entries="调试|信息|警告|错误" w="150" />
-      </horizontal>
+      <vertical id="cardLog" background={C.surface} padding="12 12 12 12" marginTop="14">
+        <horizontal gravity="center_vertical">
+          <view w="3" h="14" background={C.primary} marginRight="8" />
+          <text text="日志等级" textSize="14sp" textColor={C.text} textStyle="bold" />
+        </horizontal>
+        <text text="控制日志输出详细程度，选择后立即生效" textSize="11sp" textColor={C.textDim} marginTop="6" />
+        <horizontal marginTop="10" w="*">
+          <button id="logDebug" text="调试" w="0" h="36" layout_weight="1" textSize="12sp" />
+          <button id="logInfo" text="信息" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="logWarn" text="警告" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="logError" text="错误" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
+        </horizontal>
+      </vertical>
 
       {/* 其他 */}
       <horizontal marginTop="14" w="*">
@@ -178,7 +188,7 @@ function tintCheck(id) {
   } catch (e) {}
 }
 
-["cardShop", "cardGame", "cardJr"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
+["cardShop", "cardGame", "cardJr", "cardLog"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
 
 [
   "jd", "jddddb", "jd121", "wujincheng", "jdmedical",
@@ -196,23 +206,21 @@ ui.jdig.setTextColor(color("#FFFFFF"));
 ].forEach(tintCheck);
 
 /* ---- 日志等级选择 ---- */
-let logLevelSyncing = true;
-ui.logLevel.setOnItemSelectedListener(
-  new android.widget.AdapterView.OnItemSelectedListener({
-    onItemSelected: function (parent, view, position, id) {
-      if (logLevelSyncing) return;
-      let level = LOG_LEVEL_KEYS[position];
-      logger.setLevel(level);
-      storeConfig(LOG_LEVEL_KEY, level);
-      toast("日志等级：" + LOG_LEVEL_LABELS[level]);
-    },
-    onNothingSelected: function () {},
-  }),
-);
-ui.logLevel.setSelection(initialLevelIdx);
-ui.post(() => {
-  logLevelSyncing = false;
+function selectLogLevel(level, silent) {
+  logger.setLevel(level);
+  storeConfig(LOG_LEVEL_KEY, level);
+  LOG_LEVEL_KEYS.forEach((key) => {
+    const id = LOG_LEVEL_BUTTONS[key];
+    const active = key === level;
+    rounded(id, active ? C.primary : C.btn, 8, active ? null : C.btnBorder, 1);
+    ui[id].setTextColor(color(active ? "#FFFFFF" : C.text));
+  });
+  if (!silent) toast("日志等级：" + LOG_LEVEL_LABELS[level]);
+}
+LOG_LEVEL_KEYS.forEach((key) => {
+  ui[LOG_LEVEL_BUTTONS[key]].click(() => selectLogLevel(key));
 });
+selectLogLevel(LOG_LEVEL_KEYS[initialLevelIdx], true);
 
 ui.jd.click(() => startTask(require("./modules/jd").run, "京东"));
 ui.jddddb.click(() =>
