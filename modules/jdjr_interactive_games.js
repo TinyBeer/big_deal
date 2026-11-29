@@ -1,5 +1,11 @@
 /* import */
 
+/*
+ * 整个模块包在 IIFE 里：AutoJs6 的 jvm-npm 会把模块顶层 const / function 泄漏到
+ * 调用方作用域，多个模块同名声明（如 warn / debug）会报「变量重复声明」。
+ */
+(function () {
+
 const {
   longWait,
   backN,
@@ -7,9 +13,9 @@ const {
   // getScreenSize,
   preciseSleep,
   shortWait,
-  miniWait,
-  matchImage,
 } = require("./utils");
+
+const { debug, warn, error } = require("./lib/logger");
 
 // 分区定义
 const SECTIONS = {
@@ -26,6 +32,7 @@ const tasksBySection = {
   [SECTIONS.HOT]: [
     // { name: "拯救蜜蜂狗", dur_m: 15 },
     // { name: "螺丝大师", dur_m: 15 },
+    { name: "货运大师", dur_m: 15 },
     { name: "雀神来也", dur_m: 60 },
     { name: "解压硬币", dur_m: 15 },
     { name: "货柜趣消除", dur_m: 15 },
@@ -45,7 +52,7 @@ const tasksBySection = {
   ],
 
   [SECTIONS.RECOMMEND]: [
-    { name: "百炼飞仙", dur_m: 15 },
+    { name: "百炼飞仙", dur_m: 20 },
     { name: "喵喵英雄", dur_m: 15 },
     { name: "蚂蚁搬砖", dur_m: 15 },
     { name: "积木拆拆", dur_m: 15 },
@@ -56,58 +63,13 @@ const tasksBySection = {
     { name: "螺丝大师", dur_m: 15 },
   ],
 
-  [SECTIONS.GUESS]: [
-    { name: "喵喵十消", dur_m: 15 },
-    { name: "3D拆螺丝", dur_m: 15 },
-    { name: "水果对对消", dur_m: 15 },
-    { name: "超级连连看", dur_m: 20 },
-  ],
+  // 猜你喜欢：游戏名不再硬编码，进入大厅后由 discoverGamesBySection() 从 UI 层级动态发现。
+  // 动态发现只有名字，时长统一用 DYNAMIC_DEFAULT_DUR_M（分钟）。
+  [SECTIONS.GUESS]: [],
 
-  [SECTIONS.DISCOVER]: [
-    { name: "无尽战歌", dur_m: 15 },
-    { name: "麻将滑滑乐", dur_m: 15 },
-    { name: "拼图接龙", dur_m: 15 },
-    { name: "像素射手", dur_m: 15 },
-    { name: "无尽水排序", dur_m: 15 },
-    { name: "家园连连看", dur_m: 15 },
-    { name: "川味消消乐", dur_m: 15 },
-    { name: "鲜花泡泡", dur_m: 15 },
-    { name: "箭头贪吃蛇", dur_m: 15 },
-    { name: "水果消块块", dur_m: 15 },
-    { name: "鲜花点点消", dur_m: 15 },
-    { name: "疯狂的螺丝", dur_m: 15 },
-    { name: "纸牌", dur_m: 15 },
-    { name: "积木咖啡店", dur_m: 15 },
-    { name: "我要开餐厅", dur_m: 15 },
-    { name: "悟空超市", dur_m: 15 },
-    { name: "纸牌接龙", dur_m: 15 },
-    { name: "动物排排队", dur_m: 15 },
-    { name: "战争之王", dur_m: 15 },
-    { name: "打螺丝王者", dur_m: 15 },
-    { name: "水果装盘盘", dur_m: 15 },
-    { name: "麻将对对碰", dur_m: 15 },
-    { name: "合成原始人", dur_m: 15 },
-    { name: "超级消球球", dur_m: 15 },
-    { name: "2248", dur_m: 15 },
-    { name: "箭头小画家", dur_m: 15 },
-    { name: "三连纸牌", dur_m: 15 },
-    { name: "小小餐吧", dur_m: 15 },
-    { name: "鲜花消消", dur_m: 15 },
-    { name: "合成2048", dur_m: 15 },
-    { name: "东方宝石合成", dur_m: 15 },
-    { name: "连了个连", dur_m: 15 },
-    { name: "连线消消乐", dur_m: 15 },
-    { name: "养了个羊", dur_m: 15 },
-    { name: "进化大作战", dur_m: 15 },
-    { name: "丛林爱消除", dur_m: 15 },
-    { name: "最强螺丝王", dur_m: 15 },
-    { name: "JJ斗地主", dur_m: 15 },
-    { name: "掼蛋", dur_m: 15 },
-    { name: "象棋大师", dur_m: 15 },
-    { name: "贪吃蛇", dur_m: 15 },
-    { name: "高尔夫3D", dur_m: 15 },
-    { name: "呆萌足球队", dur_m: 15 },
-  ],
+  // 发现更多：游戏名不再硬编码，进入大厅后由 discoverGamesBySection() 从 UI 层级动态发现。
+  // 该分区有不带雷电角标的游戏，动态发现时一并按层级判定 badge，workWithName 据以筛选。
+  [SECTIONS.DISCOVER]: [],
 
   [SECTIONS.NEW]: [
     // { name: "禅意五子棋", dur_m: 15 },
@@ -117,8 +79,24 @@ const tasksBySection = {
   ],
 };
 
-// 所有游戏任务（扁平化）
-const igtasks = Object.values(tasksBySection).flat();
+// 猜你喜欢 / 发现更多分区动态发现的游戏时长（分钟）；UI 只给名字，不含时长
+const DYNAMIC_DEFAULT_DUR_M = 15;
+
+// 所有游戏任务（扁平化）；不用 Array.flat()，Rhino 不保证支持。
+// 用 var：动态分区发现后要重建；let/const 在 Rhino 模块作用域下重建会失效。
+var igtasks = [];
+function rebuildIgtasks() {
+  var all = [];
+  var keys = Object.keys(tasksBySection);
+  for (var i = 0; i < keys.length; i++) {
+    var list = tasksBySection[keys[i]];
+    for (var j = 0; j < list.length; j++) {
+      all.push(list[j]);
+    }
+  }
+  igtasks = all;
+}
+rebuildIgtasks();
 
 /**
  * 运行游戏任务
@@ -137,14 +115,16 @@ function run(isTest, sections) {
   doubleBackN(1);
   let entered = enterInteractiveGames();
   if (!entered) {
-    console.log("failed to enter interactive games, skip");
+    error("failed to enter interactive games, skip");
     return false
   }
 
+  // 进入大厅后动态发现猜你喜欢 + 发现更多游戏（纯 UI 层级，无需滚动/可见）
+  refreshDynamicTasks();
 
   // 根据分区筛选任务
   let tasksToRun = filterTasksBySection(sections);
-  console.log(`running ${tasksToRun.length} tasks from section: ${sections || "all"}`);
+  debug(`running ${tasksToRun.length} tasks from section: ${sections || "all"}`);
 
   workWithName(tasksToRun, isTest);
 
@@ -172,99 +152,159 @@ function filterTasksBySection(sections) {
     if (tasksBySection[section]) {
       filteredTasks = filteredTasks.concat(tasksBySection[section]);
     } else {
-      console.log(`unknown section: ${section}`);
+      warn(`unknown section: ${section}`);
     }
   }
 
   return filteredTasks;
 }
 
-/**
- * 检测发现更多分区中指定游戏是否有雷电标记
- * 雷电标记位于游戏图标的右上角
- * @param {string} gameName - 游戏名称
- * @returns {boolean} 是否有雷电标记
- */
-function hasLightningMark(gameName) {
-  let entry = textContains(gameName).findOne(1000);
-  if (!entry) {
-    return false;
+/** 判断节点子树里是否有指定文本 */
+function hasDescendantText(node, t) {
+  if (!node) return false;
+  if ((node.text() || "").trim() === t) return true;
+  for (let i = 0; i < node.childCount(); i++) {
+    if (hasDescendantText(node.child(i), t)) return true;
   }
-
-  // 获取游戏图标区域（游戏名称的父级容器中的第一个图片元素）
-  let parent = entry.parent();
-  if (!parent) {
-    return false;
-  }
-
-  // 尝试找到游戏图标（通常是父容器中的 ImageView）
-  let icon = null;
-  for (let i = 0; i < parent.childCount(); i++) {
-    let child = parent.child(i);
-    if (child && child.className() === "android.widget.ImageView") {
-      icon = child;
-      break;
-    }
-  }
-
-  if (!icon) {
-    // 如果找不到图标，使用文本位置的左上方区域
-    let bounds = entry.bounds();
-    let iconRegion = [
-      Math.max(0, bounds.left - 120),
-      Math.max(0, bounds.top - 30),
-      bounds.left,
-      bounds.bottom + 30
-    ];
-    return checkLightningInRegion(iconRegion);
-  }
-
-  // 雷电标记位于图标的右上角
-  let iconBounds = icon.bounds();
-  let lightningRegion = [
-    iconBounds.right - 40,
-    iconBounds.top,
-    iconBounds.right,
-    iconBounds.top + 40
-  ];
-
-  return checkLightningInRegion(lightningRegion);
+  return false;
 }
 
-/**
- * 在指定区域内检测雷电标记
- * @param {Array} region - [x1, y1, x2, y2]
- * @returns {boolean} 是否检测到雷电标记
+/* ===== 分区游戏名：纯 UI 层级动态发现（不看坐标/尺寸/屏幕） =====
+ * 猜你喜欢 / 发现更多结构几乎同构：
+ *   标题 TextView → 标题行 → 分区容器 View(含去玩)
+ *   分区容器 → [网格] → 卡片 View(含去玩)
+ *   卡片 child(0)=主图  child(1)=雷电角标(可选)  child(2)=文字区→child(0)→child(0)=游戏名  child(N)=按钮区
+ * WebView 离屏时只有 bounds 异常，层级结构不变，所以纯层级读取不依赖滚动/可见。
+ * 注意：一律用 var——Rhino 模块作用域下递归闭包 IIFE 里的 let/const 会让发现只命中第一张卡。
  */
-function checkLightningInRegion(region) {
-  let screenImg = images.captureScreen();
-  if (!screenImg) {
-    console.log("screenshot failed");
-    return false;
+
+/** 找指定标题的第一个节点 */
+function dynTitleNode(titleText) {
+  var col = text(titleText).find();
+  return col.size() > 0 ? col.get(0) : null;
+}
+
+/** 从标题上溯：第一个子树含「去玩」的祖先 = 分区容器 */
+function dynSectionOf(title) {
+  var cur = title;
+  for (var up = 0; up < 8; up++) {
+    cur = cur.parent();
+    if (!cur) return null;
+    if (hasDescendantText(cur, "去玩")) return cur;
   }
+  return null;
+}
 
-  let result = matchImage(screenImg, "templates/lightning.png", region, 0.7);
-  screenImg.recycle();
+/** 递归找「去玩」TextView，上溯两级（按钮区 → 卡片） */
+function dynCollectCards(section) {
+  var cards = [];
+  (function walk(cur, depth) {
+    if (!cur || depth > 14) return;
+    if ((cur.text() || "").trim() === "去玩") {
+      var btnArea = cur.parent();
+      var card = btnArea ? btnArea.parent() : null;
+      if (card) cards.push(card);
+      return;
+    }
+    for (var i = 0; i < cur.childCount(); i++) {
+      walk(cur.child(i), depth + 1);
+    }
+  })(section, 0);
+  return cards;
+}
 
-  return result !== null;
+/** 卡片解析：从「去玩」按钮区反推前一个兄弟=文字区，再下两层=游戏名 */
+function dynParseCard(card) {
+  var btnIdx = -1;
+  for (var i = 0; i < card.childCount(); i++) {
+    if (hasDescendantText(card.child(i), "去玩")) { btnIdx = i; break; }
+  }
+  if (btnIdx < 0) return null;
+  var name = "";
+  var textArea = btnIdx > 0 ? card.child(btnIdx - 1) : null;
+  if (textArea && textArea.childCount() > 0) {
+    var nameBox = textArea.child(0);
+    if (nameBox && nameBox.childCount() > 0) {
+      name = (nameBox.child(0).text() || "").trim();
+    }
+  }
+  if (!name) return null;
+  return { name: name, badge: btnIdx >= 3 };
+}
+
+/** 按分区标题返回 [{name, badge}, ...]；找不到分区时返回空数组 */
+function discoverGamesBySection(titleText) {
+  var title = dynTitleNode(titleText);
+  if (!title) return [];
+  var section = dynSectionOf(title);
+  if (!section) return [];
+  var cards = dynCollectCards(section);
+  var out = [];
+  for (var i = 0; i < cards.length; i++) {
+    var info = dynParseCard(cards[i]);
+    if (!info) continue;
+    var dup = false;
+    for (var j = 0; j < out.length; j++) {
+      if (out[j].name === info.name) { dup = true; break; }
+    }
+    if (!dup) out.push(info);
+  }
+  return out;
+}
+
+/** 猜你喜欢（保留旧导出名） */
+function discoverGuessGames() {
+  return discoverGamesBySection(SECTIONS.GUESS);
+}
+
+/** 进入大厅后调用：动态发现猜你喜欢 + 发现更多，重建清单与 igtasks */
+function refreshDynamicTasks() {
+  var pairs = [
+    { section: SECTIONS.GUESS, games: discoverGamesBySection(SECTIONS.GUESS) },
+    { section: SECTIONS.DISCOVER, games: discoverGamesBySection(SECTIONS.DISCOVER) },
+  ];
+  var total = 0;
+  for (var p = 0; p < pairs.length; p++) {
+    var pair = pairs[p];
+    if (pair.games.length === 0) {
+      warn("discover games failed for [" + pair.section + "], stays empty");
+      continue;
+    }
+    var list = [];
+    for (var i = 0; i < pair.games.length; i++) {
+      list.push({
+        name: pair.games[i].name,
+        dur_m: DYNAMIC_DEFAULT_DUR_M,
+        badge: pair.games[i].badge,
+      });
+    }
+    tasksBySection[pair.section] = list;
+    total += list.length;
+    debug("discovered " + list.length + " games in [" + pair.section + "]");
+  }
+  if (total > 0) rebuildIgtasks();
+}
+
+/** 兼容旧调用名 */
+function refreshGuessTasks() {
+  refreshDynamicTasks();
 }
 
 function workWithName(objList, isTest) {
-  // 获取发现更多分区的游戏名称列表
-  const discoverGames = tasksBySection[SECTIONS.DISCOVER].map(t => t.name);
-
+  // 雷电角标已在动态发现时用纯层级判定（card 有 4 个 child / 按钮区在 child(3)），
+  // 结果存在 task.badge；不再用 hasLightningMark() 靠坐标二次检测（离屏时 bounds 异常会失效）。
   for (let i = 0; i < objList.length; i++) {
     let e = objList[i];
 
-    console.log(`play [${e.name}] ${e.dur_m} minute`);
+    debug(`play [${e.name}] ${e.dur_m} minute`);
     var dur = e.dur_m * 60 * 1000;
     if (dur == 0) {
-      console.log("task time == " + dur + " skip task");
+      debug("task time == " + dur + " skip task");
       continue;
     }
     let tmp = textContains(e.name).findOne(1000);
     if (!tmp) {
-      console.log(`can not found [${e.name}], skip`);
+      warn(`can not found [${e.name}], skip`);
       continue;
     }
     let scrollAttempts = 0;
@@ -280,18 +320,14 @@ function workWithName(objList, isTest) {
       scrollAttempts++;
     }
     if (!tmp) {
-      console.log(`can not found [${e.name}] after scroll, skip`);
+      warn(`can not found [${e.name}] after scroll, skip`);
       continue;
     }
 
-    // 发现更多分区的游戏需要动态检测雷电标记（滚动到可见区域后再检测）
-    if (discoverGames.includes(e.name)) {
-      console.log(`checking lightning mark for [${e.name}]...`);
-      if (!hasLightningMark(e.name)) {
-        console.log(`[${e.name}] no lightning mark, skip`);
-        continue;
-      }
-      console.log(`[${e.name}] has lightning mark, proceeding`);
+    // 发现更多分区：用动态发现时记录的角标结果筛选（纯层级，离屏可靠）
+    if (e.badge === false) {
+      debug(`[${e.name}] no lightning mark, skip`);
+      continue;
     }
 
     if (isTest) {
@@ -301,7 +337,7 @@ function workWithName(objList, isTest) {
     for (; dur > 0;) {
       let entry = textContains(e.name).findOne(1000);
       if (!entry) {
-        console.log(`can not found [${e.name}], skip`);
+        warn(`can not found [${e.name}], skip`);
         break;
       }
       let entryPos = entry.parent().center();
@@ -309,7 +345,7 @@ function workWithName(objList, isTest) {
       if (playBtn) {
         entryPos = playBtn.center();
       }
-      console.log(` get [${e.name}] pos[${entryPos}]`);
+      debug(` get [${e.name}] pos[${entryPos}]`);
       var t = 30 * 60 * 1000;
       if (dur <= t) {
         t = dur;
@@ -320,7 +356,7 @@ function workWithName(objList, isTest) {
       if (!isTest) {
         t += 30 * 1000;
       }
-      console.log(`act play [${e.name}] ${t / 1000} s`);
+      debug(`act play [${e.name}] ${t / 1000} s`);
       // if (e.left_entry) {
       //   click(900, entryPos.y);
       // } else {
@@ -341,7 +377,7 @@ function enterInteractiveGames() {
 
   // Home
   if (interactiveGame && sign) {
-    console.log("enter mine...");
+    debug("enter mine...");
     click(950, 2250);
     shortWait();
 
@@ -351,14 +387,14 @@ function enterInteractiveGames() {
 
   // Mine
   if (interactiveGame && !sign) {
-    console.log("enter interactive games...");
+    debug("enter interactive games...");
     click(interactiveGame.center());
     longWait();
   }
 
   let hotGame = text("热门游戏").findOne(200);
   if (!hotGame) {
-    console.log("failed to enter interactive games");
+    warn("failed to enter interactive games");
   }
   return !!hotGame;
 }
@@ -393,6 +429,10 @@ module.exports = {
   SECTIONS,
   tasksBySection,
   filterTasksBySection,
-  hasLightningMark,
-  checkLightningInRegion,
+  discoverGuessGames,
+  discoverGamesBySection,
+  refreshDynamicTasks,
+  refreshGuessTasks,
 };
+
+})();
