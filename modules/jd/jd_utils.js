@@ -5,7 +5,10 @@
  * 调用方作用域，多个模块同名声明（如 warn）会直接报「变量重复声明」。
  */
 (function () {
-const { backN, shortWait, isPointInBounds, drag } = require("../common/utils");
+const { backN } = require("../common/lib/flow");
+const { shortWait } = require("../common/lib/wait");
+const { isPointInBounds } = require("../common/lib/screen");
+const { drag } = require("../common/lib/ui");
 const { debug, warn } = require("../common/lib/logger");
 
 function getTag(name) {

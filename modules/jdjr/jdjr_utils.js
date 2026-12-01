@@ -1,4 +1,4 @@
-const { getScreenSize } = require("../common/utils");
+const { getScreenSize } = require("../common/lib/screen");
 
 let sc = null;
 

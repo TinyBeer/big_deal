@@ -3,7 +3,8 @@
 // 声明使用UI
 auto();
 
-const { runTask, storeConfig, loadConfig } = require("./modules/common/utils");
+const { runTask } = require("./modules/common/lib/flow");
+const { storeConfig, loadConfig } = require("./modules/common/lib/storage");
 const logger = require("./modules/common/lib/logger");
 
 const LOG_LEVEL_KEYS = ["debug", "info", "warn", "error"];
@@ -193,13 +194,15 @@ ui.jdig.click(() =>
 ui.save.click(() => startTask(require("./modules/jdjr/jdjr_save_center").run, "省钱中心"));
 ui.igrun.click(() => {
   startTask(() => {
-    const ut = require("./modules/common/utils");
+    const { info } = require("./modules/common/lib/logger");
+    const { getTimeToTarget } = require("./modules/common/lib/wait");
+    const { preciseSleep } = require("./modules/common/lib/wait");
     const ig = require("./modules/jdjr/jdjr_interactive_games");
 
     // 获取选中的分区
     let selectedSections = getSelectedSections();
     if (selectedSections.length === 0) {
-      ut.info("未选择分区，已取消");
+      info("未选择分区，已取消");
       return;
     }
     console.log(`selected sections: ${selectedSections.join("、")}`);
@@ -207,8 +210,8 @@ ui.igrun.click(() => {
     // 定时执行
     if (ui.igtimer.checked) {
       const { interactive_games: igConfig } = require("./modules/common/config");
-      const waitTime = ut.getTimeToTarget(igConfig.hour, igConfig.minute);
-      ut.preciseSleep(waitTime, true);
+      const waitTime = getTimeToTarget(igConfig.hour, igConfig.minute);
+      preciseSleep(waitTime, true);
     }
 
     // 执行游戏

@@ -1,12 +1,9 @@
 /* import */
 
-const {
-  longWait,
-  waitUntil,
-  sleepTier,
-  tap,
-  getScreenSize,
-} = require("../common/utils");
+const { waitUntil } = require("../common/lib/flow");
+const { longWait, sleepTier } = require("../common/lib/wait");
+const { tap } = require("../common/lib/ui");
+const { getScreenSize } = require("../common/lib/screen");
 const { info, debug } = require("../common/lib/logger");
 
 function run() {

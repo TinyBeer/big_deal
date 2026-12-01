@@ -6,14 +6,8 @@
  */
 (function () {
 
-const {
-  longWait,
-  backN,
-  doubleBackN,
-  // getScreenSize,
-  preciseSleep,
-  shortWait,
-} = require("../common/utils");
+const { backN, doubleBackN } = require("../common/lib/flow");
+const { longWait, preciseSleep, shortWait } = require("../common/lib/wait");
 
 const { debug, warn, error } = require("../common/lib/logger");
 
