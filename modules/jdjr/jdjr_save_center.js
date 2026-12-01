@@ -2,7 +2,7 @@ const { findEntry } = require("./jdjr_utils");
 const { backN, doubleBackN } = require("../lib/flow");
 const { longWait, mediumWait, shortWait } = require("../lib/wait");
 const { dragUntilVisible } = require("../lib/ui");
-const { getScreenSize } = require("../lib/screen");
+const { size: getScreenSize } = require("../lib/screen");
 
 function run() {
   // launch app

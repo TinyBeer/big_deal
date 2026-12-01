@@ -7,7 +7,7 @@
 (function () {
 const { backN } = require("../lib/flow");
 const { shortWait } = require("../lib/wait");
-const { isPointInBounds } = require("../lib/screen");
+const { inBounds: isPointInBounds } = require("../lib/screen");
 const { drag } = require("../lib/ui");
 const { debug, warn } = require("../lib/logger");
 

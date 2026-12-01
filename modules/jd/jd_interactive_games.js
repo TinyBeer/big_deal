@@ -3,7 +3,7 @@
 const { waitUntil } = require("../lib/flow");
 const { longWait, sleepTier } = require("../lib/wait");
 const { tap } = require("../lib/ui");
-const { getScreenSize } = require("../lib/screen");
+const { size: getScreenSize } = require("../lib/screen");
 const { info, debug } = require("../lib/logger");
 
 function run() {

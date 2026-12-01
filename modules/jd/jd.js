@@ -3,7 +3,7 @@
 const { getEntryBar, homePageGetEnter, search } = require("./jd_utils");
 const { backN, doubleBackN } = require("../lib/flow");
 const { shortWait, longWait, miniWait } = require("../lib/wait");
-const { isPointInBounds } = require("../lib/screen");
+const { inBounds: isPointInBounds } = require("../lib/screen");
 
 function run() {
   /* launch app */
