@@ -64,9 +64,9 @@ ui.layout(
         </horizontal>
         <horizontal marginTop="8" w="*">
           <button id="jd" text="京东" w="0" h="38" layout_weight="1" textSize="12sp" />
-          <button id="jdbrowse" text="通用浏览领豆" w="0" h="38" layout_weight="2" textSize="12sp" marginLeft="6" />
+          <button id="jdbrowse" text="浏览领豆" w="0" h="38" layout_weight="2" textSize="12sp" marginLeft="6" />
         </horizontal>
-        <button id="jdig" text="启动京东互动游戏" w="*" h="38" textSize="12sp" marginTop="6" />
+        <button id="jdig" text="京东游戏" w="*" h="38" textSize="12sp" marginTop="6" />
       </vertical>
 
       {/* 京东金融 */}
@@ -88,7 +88,7 @@ ui.layout(
           <checkbox id="igtest" text="测试模式" textColor={C.textDim} />
           <checkbox id="igtimer" text="定时执行" textColor={C.textDim} marginLeft="16" />
         </horizontal>
-        <button id="igrun" text="运行金融互动游戏" w="*" h="38" textSize="13sp" marginTop="6" />
+        <button id="igrun" text="金融游戏" w="*" h="38" textSize="13sp" marginTop="6" />
       </vertical>
 
       {/* 日志等级 */}
