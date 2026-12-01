@@ -41,6 +41,7 @@ big_deal/
 │   ├── sand/             # 沙画收集：看广告解锁槽位、批量选不重复色桶打通单关
 │   ├── snacks/           # 零食/饮料识别标注 + 固定顺序自动点击（支持多轮）
 │   ├── dock/             # 接驳位解锁：识别「解锁」按钮 → 看广告 → 回对局解锁
+│   ├── panda_browse/     # 熊猫乐园浏览任务自动化（固定停留后返回）
 │   ├── common/           # 共用模块：notify.py 统一各工具的手机状态栏通知
 │   └── requirements.txt  # 各工具共用的 Python 依赖
 └── outputs/              # 工具运行产物（已 gitignore）
@@ -155,6 +156,17 @@ tools/snacks/quick.sh                                         # 默认：开局�
 
 启动时要求当前页面有游戏入口：入口页页签或「玩游戏领京豆」任务页卡片两个模板任一命中才继续，都没匹配到直接退出。之后每轮按固定顺序处理开局状态（入口 → 积分商店红叉 → 开始游戏 → 助力礼包 No thanks → 广告页返回），进入关卡后依次点击冰红茶、矿泉水、冰红茶、啤酒、矿泉水、啤酒、瓜子、花生、八宝粥、退出按钮；每步重新抓图定位，退出按钮点固定坐标，点后等 2s 再进入下一轮。
 
+**熊猫乐园浏览任务**（手机停在「潮玩版」首页或任务中心）：
+
+```bash
+tools/panda_browse/quick.sh --dry-run           # 只识别可点击的「去浏览」，不点击
+tools/panda_browse/quick.sh --once              # 只执行一个浏览任务
+tools/panda_browse/quick.sh --dwell 15          # 每个任务固定停留 15s（默认 12s）
+tools/panda_browse/quick.sh                     # 默认：完成所有待办浏览任务
+```
+
+自动打开任务面板，逐个点击「去浏览」，固定停留后返回；「要离开了吗？」确认弹窗会自动关闭。浮窗方案已弃用（各场馆浮窗形态不一）。
+
 弹窗处理：助力礼包自动点 × 关闭；**复活/通关弹窗最高优先级立即结束、不做任何操作**；解锁确认框自动点「使用」看广告；结算弹窗（挑战失败/成功）立即停止。完整参数见 `tools/ring/quick.sh --help` / `tools/slots/quick.sh --help` / `tools/sand/quick.sh --help`。
 
 完整参数与算法说明见各工具目录：
@@ -168,6 +180,7 @@ tools/snacks/quick.sh                                         # 默认：开局�
 - `tools/slots/PLAN.md` — 色块入槽（方案、实机结论与识别参数）
 - `tools/sand/PLAN.md` — 沙画收集（方案、关卡差异、批量选桶规则与终止弹窗模板）
 - `tools/snacks/PLAN.md` — 零食/饮料识别标注、固定顺序自动点击与多轮参数（`--rounds`）
+- `tools/panda_browse/PLAN.md` — 熊猫乐园浏览任务（方案、实机结论与固定停留策略）
 - `tools/common/notify.py` — 共用的手机状态栏通知模块（各工具统一调用，支持 `--no-notify` 关闭）
 - `tools/README.md` — 工具总览与共用环境
 
