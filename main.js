@@ -39,7 +39,6 @@ const C = {
   surface: "#1E2430",
   border: "#2B3342",
   primary: "#E1251B",
-  primaryLight: "#F04335",
   primaryDark: "#C21810",
   text: "#F1F3F7",
   textDim: "#98A2B3",
@@ -78,26 +77,17 @@ ui.layout(
           <button id="wujincheng" text="五金城" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
         </horizontal>
         <button id="jdmedical" text="看病买药任务" w="*" h="42" textSize="12sp" marginTop="8" />
+        <button id="jdig" text="启动京东互动游戏" w="*" h="42" textSize="12sp" marginTop="8" />
       </vertical>
 
-      {/* 互动游戏 */}
-      <vertical id="cardGame" background={C.surface} padding="14 12 12 12" marginTop="14">
+      {/* 京东金融 */}
+      <vertical id="cardJr" background={C.surface} padding="14 12 12 12" marginTop="14">
         <horizontal gravity="center_vertical">
           <view w="3" h="14" background={C.primary} marginRight="8" />
-          <text text="互动游戏" textSize="14sp" textColor={C.text} textStyle="bold" />
+          <text text="京东金融" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
-        <button
-          id="jdig"
-          text="启动京东互动游戏"
-          w="*"
-          h="48"
-          textSize="15sp"
-          textStyle="bold"
-          marginTop="10"
-        />
-
-        {/* 京东金融互动游戏控制 */}
-        <text text="金融互动游戏 · 执行分区" textSize="12sp" textColor={C.textDim} marginTop="14" marginBottom="6" />
+        <button id="save" text="省钱中心" w="*" h="42" textSize="12sp" marginTop="10" />
+        <text text="金融互动游戏 · 执行分区" textSize="12sp" textColor={C.textDim} marginTop="12" marginBottom="6" />
         <horizontal gravity="center_vertical" wrap="wrap">
           <checkbox id="igHot" text="热门游戏" textColor={C.text} />
           <checkbox id="igDaily" text="每日必玩" textColor={C.text} marginLeft="10" />
@@ -115,19 +105,6 @@ ui.layout(
           <checkbox id="igtimer" text="定时执行" textColor={C.textDim} marginLeft="20" />
         </horizontal>
         <button id="igrun" text="运行金融互动游戏" w="*" h="42" textSize="13sp" marginTop="8" />
-      </vertical>
-
-      {/* 京东金融 */}
-      <vertical id="cardJr" background={C.surface} padding="14 12 12 12" marginTop="14">
-        <horizontal gravity="center_vertical">
-          <view w="3" h="14" background={C.primary} marginRight="8" />
-          <text text="京东金融" textSize="14sp" textColor={C.text} textStyle="bold" />
-        </horizontal>
-        <horizontal marginTop="10" w="*">
-          <button id="jdjrm" text="手动签到" w="0" h="42" layout_weight="1" textSize="12sp" />
-          <button id="ddep" text="天天赚京豆" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
-          <button id="save" text="省钱中心" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
-        </horizontal>
       </vertical>
 
       {/* 日志等级 */}
@@ -171,15 +148,6 @@ function rounded(id, fill, radius, stroke, strokeWidth) {
   if (stroke) gd.setStroke(dp(strokeWidth || 1), color(stroke));
   v.setBackground(gd);
 }
-function gradient(id, from, to, radius) {
-  let v = ui[id];
-  if (!v) return;
-  let gd = new android.graphics.drawable.GradientDrawable();
-  gd.setOrientation(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT);
-  gd.setColors([color(from), color(to)]);
-  gd.setCornerRadius(dp(radius));
-  v.setBackground(gd);
-}
 function tintCheck(id) {
   let v = ui[id];
   if (!v || !v.setButtonTintList) return;
@@ -188,18 +156,15 @@ function tintCheck(id) {
   } catch (e) {}
 }
 
-["cardShop", "cardGame", "cardJr", "cardLog"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
+["cardShop", "cardJr", "cardLog"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
 
 [
-  "jd", "jddddb", "jd121", "wujincheng", "jdmedical",
-  "jdjrm", "ddep", "save", "exit", "igrun",
+  "jd", "jddddb", "jd121", "wujincheng", "jdmedical", "jdig",
+  "save", "exit", "igrun",
 ].forEach((id) => {
   rounded(id, id === "igrun" ? C.primaryDark : C.btn, 10, id === "igrun" ? null : C.btnBorder, 1);
   ui[id].setTextColor(color(C.text));
 });
-
-gradient("jdig", C.primaryLight, C.primaryDark, 12);
-ui.jdig.setTextColor(color("#FFFFFF"));
 
 [
   "igHot", "igDaily", "igRecommend", "igGuess", "igDiscover", "igNew", "igtest", "igtimer",
@@ -236,13 +201,7 @@ ui.jdmedical.click(() =>
 ui.jdig.click(() =>
   startTask(require("./modules/jd_interactive_games").run, "互动游戏"),
 );
-ui.ddep.click(() =>
-  startTask(require("./modules/jdjr_earn_pea").run, "天天赚京豆"),
-);
 ui.save.click(() => startTask(require("./modules/jdjr_save_center").run, "省钱中心"));
-ui.jdjrm.click(() =>
-  startTask(require("./modules/jdjr_manual").run, "金融手动"),
-);
 ui.igrun.click(() => {
   startTask(() => {
     const ut = require("./modules/utils");
