@@ -64,9 +64,9 @@ ui.layout(
         </horizontal>
         <horizontal marginTop="8" w="*">
           <button id="jd" text="京东" w="0" h="38" layout_weight="1" textSize="12sp" />
-          <button id="jdbrowse" text="浏览领豆" w="0" h="38" layout_weight="2" textSize="12sp" marginLeft="6" />
+          <button id="jdbrowse" text="浏览领豆" w="0" h="38" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="jdig" text="京东游戏" w="0" h="38" layout_weight="1" textSize="12sp" marginLeft="6" />
         </horizontal>
-        <button id="jdig" text="京东游戏" w="*" h="38" textSize="12sp" marginTop="6" />
       </vertical>
 
       {/* 京东金融 */}
