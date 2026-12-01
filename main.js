@@ -48,82 +48,64 @@ const C = {
 };
 
 ui.layout(
-  <vertical background={C.bg} padding="16 18 24 18">
+  <vertical background={C.bg} padding="12 12 12 12">
 
       {/* 顶部标题 */}
-      <vertical marginBottom="18">
-        <horizontal gravity="center_vertical">
-          <view w="4" h="24" background={C.primary} marginRight="10" />
-          <text text="京东任务助手" textSize="22sp" textColor={C.text} textStyle="bold" />
-        </horizontal>
-        <text
-          text="每日任务 · 一键控制台"
-          textSize="12sp"
-          textColor={C.textDim}
-          marginLeft="14"
-          marginTop="4"
-        />
-      </vertical>
+      <horizontal gravity="center_vertical" marginBottom="10">
+        <view w="4" h="20" background={C.primary} marginRight="8" />
+        <text text="京东任务助手" textSize="20sp" textColor={C.text} textStyle="bold" />
+      </horizontal>
 
       {/* 京东商城 */}
-      <vertical id="cardShop" background={C.surface} padding="14 12 12 12">
+      <vertical id="cardShop" background={C.surface} padding="10">
         <horizontal gravity="center_vertical">
           <view w="3" h="14" background={C.primary} marginRight="8" />
           <text text="京东商城" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
-        <horizontal marginTop="10" w="*">
-          <button id="jd" text="京东" w="0" h="42" layout_weight="1" textSize="12sp" />
+        <horizontal marginTop="8" w="*">
+          <button id="jd" text="京东" w="0" h="38" layout_weight="1" textSize="12sp" />
+          <button id="jdbrowse" text="通用浏览领豆" w="0" h="38" layout_weight="2" textSize="12sp" marginLeft="6" />
         </horizontal>
-        <button id="jdbrowse" text="通用浏览领豆" w="*" h="42" textSize="12sp" marginTop="8" />
-        <button id="jdig" text="启动京东互动游戏" w="*" h="42" textSize="12sp" marginTop="8" />
+        <button id="jdig" text="启动京东互动游戏" w="*" h="38" textSize="12sp" marginTop="6" />
       </vertical>
 
       {/* 京东金融 */}
-      <vertical id="cardJr" background={C.surface} padding="14 12 12 12" marginTop="14">
+      <vertical id="cardJr" background={C.surface} padding="10" marginTop="8">
         <horizontal gravity="center_vertical">
           <view w="3" h="14" background={C.primary} marginRight="8" />
           <text text="京东金融" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
-        <button id="save" text="省钱中心" w="*" h="42" textSize="12sp" marginTop="10" />
-        <text text="金融互动游戏 · 执行分区" textSize="12sp" textColor={C.textDim} marginTop="12" marginBottom="6" />
-        <horizontal gravity="center_vertical" wrap="wrap">
+        <button id="save" text="省钱中心" w="*" h="38" textSize="12sp" marginTop="8" />
+        <horizontal gravity="center_vertical" wrap="wrap" marginTop="8">
           <checkbox id="igHot" text="热门游戏" textColor={C.text} />
-          <checkbox id="igDaily" text="每日必玩" textColor={C.text} marginLeft="10" />
-        </horizontal>
-        <horizontal gravity="center_vertical" wrap="wrap" marginTop="2">
-          <checkbox id="igRecommend" text="好游推荐" textColor={C.text} />
-          <checkbox id="igGuess" text="猜你喜欢" textColor={C.text} marginLeft="10" />
-        </horizontal>
-        <horizontal gravity="center_vertical" wrap="wrap" marginTop="2">
-          <checkbox id="igDiscover" text="发现更多" textColor={C.text} />
-          <checkbox id="igNew" text="游戏尝鲜" textColor={C.text} marginLeft="10" />
+          <checkbox id="igDaily" text="每日必玩" textColor={C.text} marginLeft="8" />
+          <checkbox id="igRecommend" text="好游推荐" textColor={C.text} marginLeft="8" />
+          <checkbox id="igGuess" text="猜你喜欢" textColor={C.text} marginLeft="8" />
+          <checkbox id="igDiscover" text="发现更多" textColor={C.text} marginLeft="8" />
+          <checkbox id="igNew" text="游戏尝鲜" textColor={C.text} marginLeft="8" />
         </horizontal>
         <horizontal gravity="center_vertical" marginTop="6">
           <checkbox id="igtest" text="测试模式" textColor={C.textDim} />
-          <checkbox id="igtimer" text="定时执行" textColor={C.textDim} marginLeft="20" />
+          <checkbox id="igtimer" text="定时执行" textColor={C.textDim} marginLeft="16" />
         </horizontal>
-        <button id="igrun" text="运行金融互动游戏" w="*" h="42" textSize="13sp" marginTop="8" />
+        <button id="igrun" text="运行金融互动游戏" w="*" h="38" textSize="13sp" marginTop="6" />
       </vertical>
 
       {/* 日志等级 */}
-      <vertical id="cardLog" background={C.surface} padding="12 12 12 12" marginTop="14">
+      <vertical id="cardLog" background={C.surface} padding="10" marginTop="8">
         <horizontal gravity="center_vertical">
           <view w="3" h="14" background={C.primary} marginRight="8" />
           <text text="日志等级" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
-        <text text="控制日志输出详细程度，选择后立即生效" textSize="11sp" textColor={C.textDim} marginTop="6" />
-        <horizontal marginTop="10" w="*">
-          <button id="logDebug" text="调试" w="0" h="36" layout_weight="1" textSize="12sp" />
-          <button id="logInfo" text="信息" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
-          <button id="logWarn" text="警告" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
-          <button id="logError" text="错误" w="0" h="36" layout_weight="1" textSize="12sp" marginLeft="6" />
+        <horizontal marginTop="8" w="*">
+          <button id="logDebug" text="调试" w="0" h="34" layout_weight="1" textSize="12sp" />
+          <button id="logInfo" text="信息" w="0" h="34" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="logWarn" text="警告" w="0" h="34" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="logError" text="错误" w="0" h="34" layout_weight="1" textSize="12sp" marginLeft="6" />
         </horizontal>
       </vertical>
 
-      {/* 其他 */}
-      <horizontal marginTop="14" w="*">
-        <button id="exit" text="退出" w="*" h="42" textSize="12sp" />
-      </horizontal>
+      <button id="exit" text="退出" w="*" h="38" textSize="12sp" marginTop="8" />
 
   </vertical>,
 );
