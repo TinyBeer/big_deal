@@ -7,7 +7,7 @@ const {
   doubleBackN,
   dragUntilVisible,
   getScreenSize,
-} = require("./utils");
+} = require("../common/utils");
 
 function run() {
   // launch app

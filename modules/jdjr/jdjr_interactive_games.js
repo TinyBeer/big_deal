@@ -13,9 +13,9 @@ const {
   // getScreenSize,
   preciseSleep,
   shortWait,
-} = require("./utils");
+} = require("../common/utils");
 
-const { debug, warn, error } = require("./lib/logger");
+const { debug, warn, error } = require("../common/lib/logger");
 
 // 分区定义
 const SECTIONS = {

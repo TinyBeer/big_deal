@@ -3,8 +3,8 @@
 // 声明使用UI
 auto();
 
-const { runTask, storeConfig, loadConfig } = require("./modules/utils");
-const logger = require("./modules/lib/logger");
+const { runTask, storeConfig, loadConfig } = require("./modules/common/utils");
+const logger = require("./modules/common/lib/logger");
 
 const LOG_LEVEL_KEYS = ["debug", "info", "warn", "error"];
 const LOG_LEVEL_LABELS = { debug: "调试", info: "信息", warn: "警告", error: "错误" };
@@ -72,11 +72,8 @@ ui.layout(
         </horizontal>
         <horizontal marginTop="10" w="*">
           <button id="jd" text="京东" w="0" h="42" layout_weight="1" textSize="12sp" />
-          <button id="jddddb" text="国补" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
-          <button id="jd121" text="121京豆" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
-          <button id="wujincheng" text="五金城" w="0" h="42" layout_weight="1" textSize="12sp" marginLeft="8" />
         </horizontal>
-        <button id="jdmedical" text="看病买药任务" w="*" h="42" textSize="12sp" marginTop="8" />
+        <button id="jdbrowse" text="通用浏览领豆" w="*" h="42" textSize="12sp" marginTop="8" />
         <button id="jdig" text="启动京东互动游戏" w="*" h="42" textSize="12sp" marginTop="8" />
       </vertical>
 
@@ -159,8 +156,7 @@ function tintCheck(id) {
 ["cardShop", "cardJr", "cardLog"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
 
 [
-  "jd", "jddddb", "jd121", "wujincheng", "jdmedical", "jdig",
-  "save", "exit", "igrun",
+  "jd", "jdbrowse", "jdig", "save", "exit", "igrun",
 ].forEach((id) => {
   rounded(id, id === "igrun" ? C.primaryDark : C.btn, 10, id === "igrun" ? null : C.btnBorder, 1);
   ui[id].setTextColor(color(C.text));
@@ -187,25 +183,18 @@ LOG_LEVEL_KEYS.forEach((key) => {
 });
 selectLogLevel(LOG_LEVEL_KEYS[initialLevelIdx], true);
 
-ui.jd.click(() => startTask(require("./modules/jd").run, "京东"));
-ui.jddddb.click(() =>
-  startTask(require("./modules/jd_day_day_benefit").run, "国补"),
-);
-ui.jd121.click(() => startTask(require("./modules/jd_121pea").run, "121京豆"));
-ui.wujincheng.click(() =>
-  startTask(require("./modules/jd_daily_browse_tasks").run, "五金城"),
-);
-ui.jdmedical.click(() =>
-  startTask(require("./modules/jd_h5_browse_beans").run, "看病买药"),
+ui.jd.click(() => startTask(require("./modules/jd/jd").run, "京东"));
+ui.jdbrowse.click(() =>
+  startTask(require("./modules/jd/jd_browse_common").runAuto, "通用浏览领豆"),
 );
 ui.jdig.click(() =>
-  startTask(require("./modules/jd_interactive_games").run, "互动游戏"),
+  startTask(require("./modules/jd/jd_interactive_games").run, "互动游戏"),
 );
-ui.save.click(() => startTask(require("./modules/jdjr_save_center").run, "省钱中心"));
+ui.save.click(() => startTask(require("./modules/jdjr/jdjr_save_center").run, "省钱中心"));
 ui.igrun.click(() => {
   startTask(() => {
-    const ut = require("./modules/utils");
-    const ig = require("./modules/jdjr_interactive_games");
+    const ut = require("./modules/common/utils");
+    const ig = require("./modules/jdjr/jdjr_interactive_games");
 
     // 获取选中的分区
     let selectedSections = getSelectedSections();
@@ -217,7 +206,7 @@ ui.igrun.click(() => {
 
     // 定时执行
     if (ui.igtimer.checked) {
-      const { interactive_games: igConfig } = require("./modules/config");
+      const { interactive_games: igConfig } = require("./modules/common/config");
       const waitTime = ut.getTimeToTarget(igConfig.hour, igConfig.minute);
       ut.preciseSleep(waitTime, true);
     }

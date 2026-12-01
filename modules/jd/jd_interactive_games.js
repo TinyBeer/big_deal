@@ -6,8 +6,8 @@ const {
   sleepTier,
   tap,
   getScreenSize,
-} = require("./utils");
-const { info, debug } = require("./lib/logger");
+} = require("../common/utils");
+const { info, debug } = require("../common/lib/logger");
 
 function run() {
   let ok = false;

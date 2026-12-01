@@ -8,7 +8,7 @@ const {
   isPointInBounds,
   doubleBackN,
   miniWait,
-} = require("./utils");
+} = require("../common/utils");
 
 function run() {
   /* launch app */
