@@ -209,8 +209,7 @@ ui.igrun.click(() => {
 
     // 定时执行
     if (ui.igtimer.checked) {
-      const { interactive_games: igConfig } = require("./modules/common/config");
-      const waitTime = getTimeToTarget(igConfig.hour, igConfig.minute);
+      const waitTime = getTimeToTarget(0, 5);
       preciseSleep(waitTime, true);
     }
 
