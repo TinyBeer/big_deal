@@ -3,9 +3,9 @@
 // 声明使用UI
 auto();
 
-const { runTask } = require("./modules/common/lib/flow");
-const { storeConfig, loadConfig } = require("./modules/common/lib/storage");
-const logger = require("./modules/common/lib/logger");
+const { runTask } = require("./modules/lib/flow");
+const { storeConfig, loadConfig } = require("./modules/lib/storage");
+const logger = require("./modules/lib/logger");
 
 const LOG_LEVEL_KEYS = ["debug", "info", "warn", "error"];
 const LOG_LEVEL_LABELS = { debug: "调试", info: "信息", warn: "警告", error: "错误" };
@@ -194,9 +194,9 @@ ui.jdig.click(() =>
 ui.save.click(() => startTask(require("./modules/jdjr/jdjr_save_center").run, "省钱中心"));
 ui.igrun.click(() => {
   startTask(() => {
-    const { info } = require("./modules/common/lib/logger");
-    const { getTimeToTarget } = require("./modules/common/lib/wait");
-    const { preciseSleep } = require("./modules/common/lib/wait");
+    const { info } = require("./modules/lib/logger");
+    const { getTimeToTarget } = require("./modules/lib/wait");
+    const { preciseSleep } = require("./modules/lib/wait");
     const ig = require("./modules/jdjr/jdjr_interactive_games");
 
     // 获取选中的分区

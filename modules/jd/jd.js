@@ -1,9 +1,9 @@
 /* import */
 
 const { getEntryBar, homePageGetEnter, search } = require("./jd_utils");
-const { backN, doubleBackN } = require("../common/lib/flow");
-const { shortWait, longWait, miniWait } = require("../common/lib/wait");
-const { isPointInBounds } = require("../common/lib/screen");
+const { backN, doubleBackN } = require("../lib/flow");
+const { shortWait, longWait, miniWait } = require("../lib/wait");
+const { isPointInBounds } = require("../lib/screen");
 
 function run() {
   /* launch app */

@@ -14,7 +14,7 @@
  *   run(profileKey)      指定面板，profileKey 见 PROFILES
  */
 (function () {
-  const logger = require("../common/lib/logger");
+  const logger = require("../lib/logger");
 
   const JD_PKG = "com.jingdong.app.mall";
 

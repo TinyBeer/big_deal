@@ -6,10 +6,10 @@
  */
 (function () {
 
-const { backN, doubleBackN } = require("../common/lib/flow");
-const { longWait, preciseSleep, shortWait } = require("../common/lib/wait");
+const { backN, doubleBackN } = require("../lib/flow");
+const { longWait, preciseSleep, shortWait } = require("../lib/wait");
 
-const { debug, warn, error } = require("../common/lib/logger");
+const { debug, warn, error } = require("../lib/logger");
 
 // 分区定义
 const SECTIONS = {
