@@ -42,7 +42,7 @@
       buttons: ["去完成", "去领取"],
       taskRe: /浏览(\d+)s/,
       excludes: ["新用户有好礼", "去养猪猪", "加营养师"],
-      beanRe: /[12]京豆/,
+      beanRe: /京豆/,
     },
     guobu: {
       label: "国补",
