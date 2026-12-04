@@ -122,15 +122,18 @@
       console.log("已开启屏幕常亮");
     }
 
+    let message = label + "任务已完成";
     try {
       return fn();
     } catch (e) {
       console.log(label + " failed: " + e);
+      message = label + "任务失败";
     } finally {
       if (keepAwake) {
         device.cancelKeepingAwake();
         console.log("已关闭屏幕常亮");
       }
+      notice(label, message);
     }
   }
 

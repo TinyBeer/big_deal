@@ -197,7 +197,7 @@ ui.igrun.click(() => {
 
     // 执行游戏
     ig.run(ui.igtest.checked, selectedSections);
-  });
+  }, "金融游戏");
 });
 
 ui.exit.click(() => exit());
