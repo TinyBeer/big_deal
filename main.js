@@ -38,6 +38,7 @@ function getSelectedSections() {
 const C = {
   bg: "#12151C",
   surface: "#1E2430",
+  inset: "#171C25",
   border: "#2B3342",
   primary: "#E1251B",
   primaryDark: "#C21810",
@@ -76,19 +77,31 @@ ui.layout(
           <text text="京东金融" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
         <button id="save" text="省钱中心" w="*" h="38" textSize="12sp" marginTop="8" />
-        <horizontal gravity="center_vertical" wrap="wrap" marginTop="8">
-          <checkbox id="igHot" text="热门游戏" textColor={C.text} />
-          <checkbox id="igDaily" text="每日必玩" textColor={C.text} marginLeft="8" />
-          <checkbox id="igRecommend" text="好游推荐" textColor={C.text} marginLeft="8" />
-          <checkbox id="igGuess" text="猜你喜欢" textColor={C.text} marginLeft="8" />
-          <checkbox id="igDiscover" text="发现更多" textColor={C.text} marginLeft="8" />
-          <checkbox id="igNew" text="游戏尝鲜" textColor={C.text} marginLeft="8" />
-        </horizontal>
-        <horizontal gravity="center_vertical" marginTop="6">
-          <checkbox id="igtest" text="测试模式" textColor={C.textDim} />
-          <checkbox id="igtimer" text="定时执行" textColor={C.textDim} marginLeft="16" />
-        </horizontal>
-        <button id="igrun" text="金融游戏" w="*" h="38" textSize="13sp" marginTop="6" />
+
+        {/* 互动游戏 */}
+        <vertical id="cardJrGames" background={C.inset} padding="8" marginTop="8">
+          <horizontal gravity="center_vertical">
+            <view w="3" h="12" background={C.primary} marginRight="6" />
+            <text text="互动游戏" textSize="12sp" textColor={C.textDim} textStyle="bold" />
+          </horizontal>
+          <horizontal marginTop="6" w="*">
+            <checkbox id="igHot" text="热门游戏" textSize="12sp" textColor={C.text} w="0" layout_weight="1" />
+            <checkbox id="igDaily" text="每日必玩" textSize="12sp" textColor={C.text} w="0" layout_weight="1" marginLeft="6" />
+          </horizontal>
+          <horizontal marginTop="4" w="*">
+            <checkbox id="igRecommend" text="好游推荐" textSize="12sp" textColor={C.text} w="0" layout_weight="1" />
+            <checkbox id="igGuess" text="猜你喜欢" textSize="12sp" textColor={C.text} w="0" layout_weight="1" marginLeft="6" />
+          </horizontal>
+          <horizontal marginTop="4" w="*">
+            <checkbox id="igDiscover" text="发现更多" textSize="12sp" textColor={C.text} w="0" layout_weight="1" />
+            <checkbox id="igNew" text="游戏尝鲜" textSize="12sp" textColor={C.text} w="0" layout_weight="1" marginLeft="6" />
+          </horizontal>
+          <horizontal marginTop="6" w="*">
+            <checkbox id="igtest" text="测试模式" textSize="12sp" textColor={C.textDim} w="0" layout_weight="1" />
+            <checkbox id="igtimer" text="定时执行" textSize="12sp" textColor={C.textDim} w="0" layout_weight="1" marginLeft="6" />
+          </horizontal>
+          <button id="igrun" text="金融游戏" w="*" h="36" textSize="13sp" marginTop="6" />
+        </vertical>
       </vertical>
 
       {/* 日志等级 */}
@@ -137,6 +150,7 @@ function tintCheck(id) {
 }
 
 ["cardShop", "cardJr", "cardLog"].forEach((id) => rounded(id, C.surface, 14, C.border, 1));
+rounded("cardJrGames", C.inset, 10, C.border, 1);
 
 [
   "jd", "jdbrowse", "jdig", "save", "exit", "igrun",
