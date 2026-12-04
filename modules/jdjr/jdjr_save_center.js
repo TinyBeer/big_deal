@@ -5,14 +5,19 @@ const { dragUntilVisible } = require("../lib/ui");
 const { size: getScreenSize } = require("../lib/screen");
 
 function run() {
-  // launch app
+  // launch app：仅将京东金融切到前台，任务页面由用户提前进入
   app.launchApp("京东金融");
   longWait();
-  saveMore();
 
-  backN(2);
-  back();
-  backN(1);
+  // 任务入口发生变化，注释掉自动进入任务页面的步骤
+  // saveMore();
+
+  gotoTaskList();
+
+  // 任务页面是用户提前进入的，执行完不再自动返回
+  // backN(2);
+  // back();
+  // backN(1);
 }
 
 function saveMore() {
