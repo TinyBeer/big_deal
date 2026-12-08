@@ -71,7 +71,9 @@ FIRST_ROW = (0.0, 0.754, 1.0, 0.834)
 SLOTS = (0.0, 0.671, 1.0, 0.735)
 UNLOCK_SEARCH = ((0.0, 0.594, 0.24, 0.668), (0.76, 0.594, 1.0, 0.668))
 SLOT_CENTERS = (103, 310, 517, 724, 931)  # 1080 宽基准
-FIRST_ROW_CENTERS = (145, 340, 535, 730, 925)  # 第一排 5 列中心
+FIRST_ROW_CENTERS = (145, 340, 535, 730, 925)  # 自适应失败时的回退：旧关卡 5 列中心
+FIRST_ROW_Y = (1870, 1940)       # 第一排取色带（块中心附近，避开上下缝隙）
+FIRST_ROW_BG_Y = (1790, 1820)    # 第一排上方空隙带，用于估计背景色
 
 
 def _region_px(img, box):
@@ -187,31 +189,57 @@ def detect_color_blocks(img, roi, min_area=3000):
 
 
 def detect_first_row(img):
-    """固定列窗口检测第一排，避免连通域被相邻块/连接柄粘连后漏检。
+    """自适应定位第一排色块，兼容列数变化（4/5 列）与整行水平偏移。
 
-    空列中心是米色背景（S≈31、V≈197），块中心则高饱和/很暗/很白，
-    用中心小窗的「块像素占比 > 0.70」判定该列是否有块。
+    旧实现写死 5 列中心 x=145/340/535/730/925；关卡改为 4 列且整体右移约
+    100px 后，所有采样窗都落在米色背景（S≈31/V≈197）上，like 占比 0 →
+    整排漏检。先用第一排上方空隙带的背景色，在 y 带内按「与背景色的差异」
+    做列投影，取宽度约 176px 的连续段作为色块列；颜色仍由原 like 掩码 +
+    hue_name 判定。自适应失败时回退固定列，保留旧关卡行为。
     """
     h, w = img.shape[:2]
     sx, sy = w / 1080.0, h / 2400.0
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    y0, y1 = int(1870 * sy), int(1940 * sy)
+    y0, y1 = int(FIRST_ROW_Y[0] * sy), int(FIRST_ROW_Y[1] * sy)
+    if y1 <= y0:
+        return []
+    band = hsv[y0:y1]
+
+    # 背景取第一排上方空隙带的中位色；块像素 = 与背景色相差明显的像素。
+    by0, by1 = int(FIRST_ROW_BG_Y[0] * sy), int(FIRST_ROW_BG_Y[1] * sy)
+    bg = np.median(hsv[by0:by1].reshape(-1, 3), axis=0) if by1 > by0 else \
+        np.median(band.reshape(-1, 3), axis=0)
+    bh, bs, bv = (int(t) for t in bg)
+    dh = np.abs(band[:, :, 0].astype(np.int16) - bh)
+    dh = np.minimum(dh, 180 - dh)
+    diff = ((dh > 12) | (np.abs(band[:, :, 1].astype(np.int16) - bs) > 18) |
+            (np.abs(band[:, :, 2].astype(np.int16) - bv) > 18))
+    idx = np.where(diff.mean(axis=0) > 0.5)[0]
+    spans = []
+    if idx.size:
+        starts = idx[np.r_[True, np.diff(idx) > 1]]
+        ends = idx[np.r_[np.diff(idx) > 1, True]]
+        spans = [(int(a), int(b)) for a, b in zip(starts, ends)
+                 if 120 * sx <= b - a + 1 <= 240 * sx]
+    centers = [((a + b) // 2, (a, b)) for a, b in spans]
+    if not centers:  # 回退：旧关卡的固定 5 列
+        centers = [(int(round(cx * sx)), None) for cx in FIRST_ROW_CENTERS]
+
     blocks = []
-    for cx in FIRST_ROW_CENTERS:
-        x = int(round(cx * sx))
-        xa, xb = max(0, x - int(12 * sx)), min(w, x + int(12 * sx))
-        if xb <= xa or y1 <= y0:
+    for cx, span in centers:
+        xa, xb = max(0, cx - int(12 * sx)), min(w, cx + int(12 * sx))
+        if xb <= xa:
             continue
-        p = hsv[y0:y1, xa:xb]
+        p = band[:, xa:xb]
         # 白块实测 S=0/V=221（非纯白 255）；浅灰紫块 S=58/V=205，被遮挡/描边
         # 后 S 可低至 34；米色背景缝隙 S=31/V=197，但色相 H=14。
         # 各分支覆盖：高饱和彩色 / 深色 / 白块 / 中低饱和彩色(灰紫 S40~90) /
         # 淡紫灰(H110~160 & S25~90 & V>170)。后者靠色相与米色背景区分：
         # 淡紫块命中 0.64~0.71，背景窗口仅 0.10，空槽 0.00。
-        h, s, v = p[:, :, 0], p[:, :, 1], p[:, :, 2]
+        hh, s, v = p[:, :, 0], p[:, :, 1], p[:, :, 2]
         like = ((s > 70) | (v < 150) | ((s < 10) & (v > 210)) |
                 ((s >= 40) & (s <= 90) & (v > 170)) |
-                ((h >= 110) & (h <= 160) & (s >= 25) & (s <= 90) & (v > 170)))
+                ((hh >= 110) & (hh <= 160) & (s >= 25) & (s <= 90) & (v > 170)))
         if float(like.mean()) < 0.60:
             continue
         px = p[like]
@@ -220,10 +248,14 @@ def detect_first_row(img):
         color = hue_name(float(np.median(px[:, 0])),
                          float(np.median(px[:, 1])),
                          float(np.median(px[:, 2])))
+        if span:
+            bx, bw = span[0], span[1] - span[0] + 1
+        else:
+            bx, bw = max(0, int((cx - 88) * sx)), int(176 * sx)
         blocks.append({
-            "x": x, "y": int(round(1905 * sy)),
-            "bx": max(0, int((cx - 88) * sx)), "by": int(1820 * sy),
-            "bw": int(176 * sx), "bh": int(160 * sy),
+            "x": cx, "y": int(round(1905 * sy)),
+            "bx": bx, "by": int(1820 * sy),
+            "bw": bw, "bh": int(160 * sy),
             "area": int(like.sum()), "color": color,
         })
     blocks.sort(key=lambda b: b["x"])
