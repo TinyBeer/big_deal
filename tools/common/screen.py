@@ -14,8 +14,16 @@ from common.adb import adb_prefix
 
 def grab(serial=None, check=False):
     cmd = adb_prefix(serial) + ["exec-out", "screencap", "-p"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE if check else subprocess.DEVNULL)
+    # adb 掉线/设备忙时 screencap 会一直挂住，超时让上层走「抓图失败，等待」
+    # 分支而不是把整个脚本卡死。
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE if check else subprocess.DEVNULL,
+                              timeout=10)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise RuntimeError("adb screencap 超时（10s）")
+        return None
     if check and proc.returncode != 0:
         raise RuntimeError("adb screencap 失败: %s" %
                            proc.stderr.decode("utf-8", "replace").strip())

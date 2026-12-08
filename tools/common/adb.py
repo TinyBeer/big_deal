@@ -6,9 +6,11 @@
 """
 import re
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 
 UI_XML = "/sdcard/window.xml"
+_UI_CACHE = {}  # serial -> (读取时间, 控件树)；同一轮里多次查文案不必反复 dump
 
 
 def adb_prefix(serial=None):
@@ -20,7 +22,12 @@ def tap(x, y, serial=None, touch=False, check=False):
     if touch:
         cmd.append("touchscreen")
     cmd += ["tap", str(int(round(x))), str(int(round(y)))]
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=check)
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=check, timeout=5)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise
 
 
 def tap_touch(x, y, serial=None, check=False):
@@ -29,19 +36,43 @@ def tap_touch(x, y, serial=None, check=False):
 
 def key_back(serial=None, check=False):
     cmd = adb_prefix(serial) + ["shell", "input", "keyevent", "4"]
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=check)
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=check, timeout=5)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise
 
 
 def dump_ui(serial=None):
+    """读控件树。必须带超时：页面有动画时 uiautomator dump 会一直等
+    "could not get idle state"，subprocess 无超时会把整个 auto 脚本挂住，
+    终端表现就是停在某一行再也不动。超时按「没读到控件树」处理，
+    调用方 find_text_node 对 None 是安全的，主循环可以继续跑。
+    """
+    key = serial or "__default__"
+    now = time.time()
+    cached = _UI_CACHE.get(key)
+    if cached and now - cached[0] < 0.6:
+        return cached[1]
     adb = adb_prefix(serial)
-    subprocess.run(adb + ["shell", "uiautomator", "dump", UI_XML],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    data = subprocess.run(adb + ["exec-out", "cat", UI_XML],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     try:
-        return ET.fromstring(data)
-    except ET.ParseError:
+        proc = subprocess.run(adb + ["shell", "uiautomator", "dump", UI_XML],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=6)
+        if proc.returncode != 0:
+            return None
+        data = subprocess.run(adb + ["exec-out", "cat", UI_XML],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=3).stdout
+    except subprocess.TimeoutExpired:
         return None
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        root = None
+    _UI_CACHE[key] = (time.time(), root)
+    return root
 
 
 def find_text_node(root, keywords):

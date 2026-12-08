@@ -8,8 +8,9 @@
 #   tools/ring/quick.sh --no-unlock            # 跳过开局解锁接驳位
 #   tools/ring/quick.sh --batch-size 3         # 一次识别选多个不重色车依次点击（默认 3）
 #   tools/ring/quick.sh --device <serial>      # 指定 adb 设备
+#   tools/ring/quick.sh --image a.png --debug-json  # 离线识别并落盘调试摘要
 #
-# 输出: outputs/ring_annotated.png（--once）/ outputs/ring_dryrun.png（--dry-run）
+# 输出: outputs/ring/ring_annotated.png（--once）/ outputs/ring/ring_dryrun.png（--dry-run）
 #
 # 解释器: 见 tools/common/python_env.sh（RING_PYTHON > 当前激活环境 > PATH）
 # 依赖: 所选环境需安装 tools/requirements.txt（pip install -r tools/requirements.txt）
@@ -21,7 +22,9 @@ tool_init_env RING_PYTHON "$0" || exit 1
 
 for a in "$@"; do
   case "$a" in
-    -h|--help) tool_print_help 2 15 "$0"; exit 0 ;;
+    -h|--help)
+      HELP_END="$(awk 'NR>2 && /^set /{print NR-1; exit}' "$0")"
+      tool_print_help 2 "${HELP_END:-16}" "$0"; exit 0 ;;
   esac
 done
 
@@ -30,7 +33,7 @@ tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 环形岛接客 · 识别一次"
-  exec "$PY" "$TOOL_DIR/ring_vision.py" --output "$ROOT/outputs/ring_annotated.png" "$@"
+  exec "$PY" "$TOOL_DIR/ring_vision.py" --output "$ROOT/outputs/ring/ring_annotated.png" "$@"
 fi
 
 echo "▶ 环形岛接客 · 自动模式（默认打通单关）"
