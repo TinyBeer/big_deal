@@ -62,6 +62,7 @@ def auto_run(args):
     if args.click_log and args.output and not args.dry_run:
         log_path = os.path.join(os.path.dirname(os.path.abspath(args.output)),
                                 "lines_clicks.jsonl")
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
         open(log_path, "w", encoding="utf-8").close()
 
     done = 0
@@ -69,45 +70,90 @@ def auto_run(args):
     hearts = None
     saved = False
     locked_grid = None
+    round_no = 0
+    parts = {}
+    vision_timings = {}
+
+    def report(label):
+        if parts:
+            print("[计时] %s %s" % (
+                label, " ".join("%s=%.3fs" % (k, v) for k, v in parts.items())), flush=True)
+            parts.clear()
+
+    def finish(message, result, label):
+        report(label)
+        return _finish(args, message, result)
+
     while True:
         limit = _limit_reached(args, done, started)
         if limit:
-            return _finish(args, limit, done)
+            return finish(limit, done, "启动前")
 
+        round_no += 1
         # 每轮都做一次完整识别；识别时顺便检查复活页和爱心
         img = items = info = None
+        t_grab = t_revive = t_hearts = t_analyze = t_retry = 0.0
         for attempt in range(2):
+            t0 = time.perf_counter()
             img = cv2.imread(args.image) if args.image else grab_stable(args.device)
+            t_grab += time.perf_counter() - t0
+            parts["抓图"] = t_grab
             if img is None:
-                return _finish(args, "抓图失败，停手", done)
-            if lv.detect_revive(img):
-                return _finish(args, "检测到复活页面，立即停手", done)
+                return finish("抓图失败，停手", done, "轮%d 抓图失败" % round_no)
+
+            t0 = time.perf_counter()
+            revive = lv.detect_revive(img)
+            t_revive += time.perf_counter() - t0
+            parts["复活页"] = t_revive
+            if revive:
+                return finish("检测到复活页面，立即停手", done,
+                              "轮%d 复活页" % round_no)
+
+            t0 = time.perf_counter()
             now = lv.count_hearts(img)
+            t_hearts += time.perf_counter() - t0
+            parts["爱心"] = t_hearts
             if now <= 0:
-                return _finish(args, "检测到复活/弹窗页面（顶部爱心不可见），立即停手", done)
+                return finish("检测到复活/弹窗页面（顶部爱心不可见），立即停手", done,
+                              "轮%d 无爱心" % round_no)
             if args.verify and hearts is not None and now < hearts:
-                return _finish(args, "爱心 %d → %d，上一批点击有误，停手" %
-                               (hearts, now), done)
+                return finish("爱心 %d → %d，上一批点击有误，停手" %
+                              (hearts, now), done, "轮%d 爱心减少" % round_no)
             hearts = now
+
+            t0 = time.perf_counter()
             try:
-                info = lv.analyze(img, steps=0, grid=locked_grid)
+                info = lv.analyze(img, steps=0, grid=locked_grid, timings=vision_timings)
             except (RuntimeError, cv2.error):
+                t_analyze += time.perf_counter() - t0
                 if locked_grid is not None:
                     locked_grid = None
                     continue
                 if attempt:
-                    return _finish(args, "画面无棋盘网格，停手（可能已通关）", done)
+                    return finish("画面无棋盘网格，停手（可能已通关）", done,
+                                  "轮%d 无网格" % round_no)
+                t0 = time.perf_counter()
                 time.sleep(0.3)
+                t_retry += time.perf_counter() - t0
+                parts["重试等待"] = t_retry
                 continue
+            t_analyze += time.perf_counter() - t0
+            parts["识别"] = t_analyze
+            for key, value in vision_timings.items():
+                parts[key] = value
             if locked_grid is None:
                 locked_grid = (info["xs"], info["ys"], info["step"])
             items = lv.free_lines(info)
             if items or attempt:
                 break
+            t0 = time.perf_counter()
             time.sleep(0.3)  # 动画未落定时重抓一次，避免误判为清空
+            t_retry += time.perf_counter() - t0
+            parts["重试等待"] = t_retry
 
         if not items:
-            return _finish(args, "已无可点击线条，完成（共点击 %d 条）" % done, done)
+            return finish("已无可点击线条，完成（共点击 %d 条）" % done, done,
+                          "轮%d 完成" % round_no)
 
         if not saved and args.output:
             os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
@@ -121,16 +167,23 @@ def auto_run(args):
             "done": done,
         }, ensure_ascii=False), flush=True)
         if args.dry_run:
+            report("轮%d 试运行" % round_no)
             print("试运行结束，未点击", flush=True)
             return 0
 
         batch = items if args.batch_size <= 0 else items[:args.batch_size]
+        t_tap = t_gap = 0.0
         for item in batch:
             limit = _limit_reached(args, done, started)
             if limit:
-                return _finish(args, limit, done)
+                parts["点击"] = t_tap
+                parts["间隔"] = t_gap
+                return finish(limit, done, "轮%d 达上限" % round_no)
             x, y = item["click"]
+            t0 = time.perf_counter()
             tap(x, y, args.device, touch=args.touch)
+            t_tap += time.perf_counter() - t0
+            parts["点击"] = t_tap
             done += 1
             if args.click_log:
                 print("点击 #%d: (%d, %d) 方向=%s 线#%d 节点%d" %
@@ -152,21 +205,27 @@ def auto_run(args):
                         "direction": item["direction"],
                         "nodes": item["nodes"],
                     }, ensure_ascii=False) + "\n")
+            t0 = time.perf_counter()
             time.sleep(args.gap)
+            t_gap += time.perf_counter() - t0
+            parts["间隔"] = t_gap
+        t0 = time.perf_counter()
         time.sleep(args.batch_wait)
+        parts["批间"] = time.perf_counter() - t0
+        report("轮%d" % round_no)
 
 
 def main():
     ap = argparse.ArgumentParser(description="每轮全量识别并批量点击可解放线条")
     ap.add_argument("--device", help="adb 设备序列号")
     ap.add_argument("--image", help="本地截图（仅用于离线试运行）")
-    ap.add_argument("--output", default="outputs/lines_annotated.png")
+    ap.add_argument("--output", default="outputs/lines/lines_annotated.png")
     ap.add_argument("--steps", type=int, default=0, help="兼容参数，自动模式忽略")
     ap.add_argument("--max-clicks", type=int, default=0, help="最多点击条数（0=不限）")
     ap.add_argument("--max-seconds", type=int, default=600, help="最长运行时长秒数（0=不限）")
     ap.add_argument("--rescan", type=int, default=0, help="兼容参数，当前每轮均全量识别")
-    ap.add_argument("--batch-size", type=int, default=4, help="每批最多点击条数（0=不限）")
-    ap.add_argument("--gap", type=float, default=0.45, help="同一批内点击间隔秒数")
+    ap.add_argument("--batch-size", type=int, default=8, help="每批最多点击条数（0=不限）")
+    ap.add_argument("--gap", type=float, default=0.30, help="同一批内点击间隔秒数")
     ap.add_argument("--batch-wait", type=float, default=0.80, help="两轮识别之间等待秒数")
     ap.add_argument("--touch", action="store_true", help="使用 input touchscreen tap")
     ap.add_argument("--no-verify", dest="verify", action="store_false",
@@ -174,7 +233,7 @@ def main():
     ap.set_defaults(verify=True)
     ap.add_argument("--dry-run", action="store_true", help="只识别当前可点击线条，不真点")
     ap.add_argument("--click-log", action="store_true",
-                    help="逐次写入 outputs/lines_clicks.jsonl 并打印线号（默认关闭）")
+                    help="逐次写入 outputs/lines/lines_clicks.jsonl 并打印线号（默认关闭）")
     add_notify_args(ap, "lines", TOOL_NAME)
     args = ap.parse_args()
     auto_run(args)

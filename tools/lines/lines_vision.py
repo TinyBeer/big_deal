@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections import Counter
 
 import cv2
@@ -102,8 +103,8 @@ def _axis_fit(centers):
 
     相邻峰间距通常是 23/24 这样只差一个像素的整数，median 会取整到 23、
     让 index 出现假跳变（峰间距 24 被误当成缺了一格），polyfit 随之把步长
-    拉偏。这里用均值步长迭代重算 index：只保留接近步长的间距（剔除真正
-    缺失峰留下的大间距），收敛后的均值能精确还原真实步长。
+    拉偏。这里用均值步长迭代重算 index：只保留接近步长的间距，既剔除真正
+    缺失峰留下的大间距，也剔除投影伪峰带来的小间距，避免任一侧把均值拉偏。
     """
     values = np.asarray(centers, dtype=float)
     diffs = np.diff(values)
@@ -113,10 +114,10 @@ def _axis_fit(centers):
     guess = float(np.median(diffs))
     index = np.rint((values - values[0]) / guess).astype(int)
     for _ in range(3):
-        # 按当前步长重算 index；相邻间距若接近步长就是正常格，明显更大
-        # 才是真缺失峰，排除它后取均值，避免缺失峰把步长拉大
+        # 按当前步长重算 index；只保留接近步长的间距：明显更大的是真缺失峰，
+        # 明显更小的是投影伪峰（箭头等产生的紧邻峰），两者都会把均值拉偏
         gaps = np.diff(values)
-        normal = gaps[gaps < guess * 1.6]
+        normal = gaps[(gaps > guess * 0.7) & (gaps < guess * 1.6)]
         step = float(normal.mean()) if len(normal) else guess
         new_index = np.rint((values - values[0]) / step).astype(int)
         if np.array_equal(new_index, index):
@@ -144,6 +145,9 @@ def detect_grid(mask):
         raise RuntimeError("未检测到棋盘网格，请确认手机停在游戏关卡界面")
     step_row, _, _ = _axis_fit(rows)
     step_col, _, _ = _axis_fit(cols)
+    if abs(step_row - step_col) > 0.05 * max(step_row, step_col):
+        raise RuntimeError("行列网格间距不一致（行%.1fpx / 列%.1fpx），疑似投影误检" %
+                           (step_row, step_col))
     step = (step_row + step_col) / 2.0
     if not 6.0 <= step <= 80.0:
         raise RuntimeError("网格间距异常（%.1fpx），请确认当前为游戏关卡界面" % step)
@@ -404,22 +408,48 @@ def plan_steps(lines, ny, nx, steps=5):
     return result
 
 
-def analyze(img, steps=0, grid=None):
-    """完整识别 + 可点击判定；grid 可传入已锁定的 (xs, ys, step)。"""
+def analyze(img, steps=0, grid=None, timings=None):
+    """完整识别 + 可点击判定；grid 可传入已锁定的 (xs, ys, step)。
+
+    timings 传入字典时记录各阶段耗时（秒），仅用于调试，不影响判定结果。
+    """
     if img is None:
         raise RuntimeError("截图为空，请检查 adb 连接和当前界面")
+    if timings is not None:
+        timings.clear()
+
+    def mark(key, t0):
+        if timings is not None:
+            timings[key] = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     blue, green, red = cv2.split(img)
     # 点错时游戏会把受阻线条闪红；这类红色像素同样要当作线条，否则会从棋盘里消失
     red_flash = (red > 170) & (green < 130) & (blue < 130)
     mask = ((gray < 100) | red_flash).astype(np.uint8)
+    mark("掩膜", t0)
+
+    t0 = time.perf_counter()
     if grid is None:
         xs, ys, step = detect_grid(mask)
     else:
         xs, ys, step = grid
+    mark("网格", t0)
+
+    t0 = time.perf_counter()
     h_edges, v_edges = sample_edges(mask, xs, ys, step)
+    mark("采样", t0)
+
+    t0 = time.perf_counter()
     adj = build_adjacency(h_edges, v_edges)
+    mark("建图", t0)
+
+    t0 = time.perf_counter()
     lines = extract_lines(mask, xs, ys, step, adj)
+    mark("还原", t0)
+
+    t0 = time.perf_counter()
     ny, nx = len(ys), len(xs)
     occupied = set()
     for line in lines:
@@ -427,7 +457,11 @@ def analyze(img, steps=0, grid=None):
     free_ids = [line["id"] for line in lines
                 if is_free(line, occupied, ny, nx)
                 and ray_clear_pixels(mask, line, xs, ys, step)]
+    mark("射线", t0)
+
+    t0 = time.perf_counter()
     plan = plan_steps(lines, ny, nx, steps=steps) if steps > 0 else []
+    mark("规划", t0)
     return {
         "grid": {
             "cols": nx, "rows": ny,
@@ -545,8 +579,8 @@ def main():
     ap = argparse.ArgumentParser(description="找出当前所有可点击线条并标注")
     ap.add_argument("--image", help="本地截图；不传则通过 adb 抓图")
     ap.add_argument("--device", help="adb 设备序列号")
-    ap.add_argument("--output", default="outputs/lines_annotated.png")
-    ap.add_argument("--json", default="outputs/lines_free.json")
+    ap.add_argument("--output", default="outputs/lines/lines_annotated.png")
+    ap.add_argument("--json", default="outputs/lines/lines_free.json")
     ap.add_argument("--steps", type=int, default=0,
                     help="可选：额外输出 N 步顺序规划（默认 0，只找当前可点击线条）")
     args = ap.parse_args()
