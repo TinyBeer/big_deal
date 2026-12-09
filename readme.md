@@ -38,8 +38,9 @@ big_deal/
 │   ├── spool/            # 线卷三消：识别并自动点击
 │   ├── dogs/             # 狗狗三消：识别并自动点击
 │   ├── ants/             # 搬砖大战：像素画前沿识别与自动投放
-│   ├── parking/          # 停车场接客：识别、解锁接驳位并自动接客
-│   ├── ring/             # 环形岛接客：识别接驳区车色并自动接客
+│   ├── parking/          # 停车场接客（旧实现）：识别、解锁接驳位并自动接客
+│   ├── ring/             # 环形岛接客（旧实现）：识别接驳区车色并自动接客
+│   ├── pickup/           # 接客工具（合并实现）：--profile ring/parking 共用视觉与流程
 │   ├── slots/            # 色块入槽：第一排选色块、看广告解锁、自动点击
 │   ├── sand/             # 沙画收集：看广告解锁槽位、批量选不重复色桶打通单关
 │   ├── snacks/           # 零食/饮料识别标注 + 固定顺序自动点击（支持多轮）
@@ -61,11 +62,24 @@ big_deal/
 
 ### 游戏辅助工具
 
-各工具共用同一个 Python 环境与依赖清单，安装一次即可（需 Python 3.9+、adb 已连接设备）。先激活你要用的环境（如 miniconda 的 `conda activate <环境名>`）：
+各工具统一使用 `big_deal` conda 环境与依赖清单，安装一次即可（需 Python 3.9+、adb 已连接设备）。运行前先 `conda activate big_deal`（解释器路径随机器而异，由 `tools/common/python_env.sh` 解析；避免使用未装 cv2 的系统 `python3`）：
 
 ```bash
+conda activate big_deal
 python -m pip install -r tools/requirements.txt
 ```
+
+**接客工具（合并实现）**：**默认自动判断游戏类型**（用 ring 独有底部按钮 + parking 独有顶部队列，不依赖会随游戏进程变化的接驳位状态），无需指定 `--profile`；环形岛 / 停车场共用视觉与决策流程，两玩法都不判断队首乘客，统一按接驳区已有颜色选车；必要时可手动 `--profile ring|parking`。旧 `ring/`、`parking/` 工具不受影响。回测可直接用截图：
+
+```bash
+tools/pickup/quick.sh --once --image outputs/ring/ring_capture.png    # 自动识别为 ring
+tools/pickup/quick.sh --once --image outputs/parking/park_capture.png # 自动识别为 parking
+tools/pickup/quick.sh --image outputs/parking/park_capture.png --allow-tilted --dry-run
+```
+
+输出在 `outputs/pickup/<profile>/`。
+
+抓图、标注图、调试 JSON 等所有运行产物与中间文件统一放在 `outputs/<工具名>/`（已 gitignore），不要写到仓库根目录、`tools/` 源码目录或 `/tmp`。以上环境、产物目录等仓库级约定的完整说明见根目录 `AGENTS.md`，它是所有 AI 编码助手与开发者共同遵守的单一事实来源。
 
 **找不同**（手机停在关卡界面）：
 

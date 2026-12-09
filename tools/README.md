@@ -8,8 +8,9 @@
 | `spool/` | 三消「线卷」识别、标注与自动点击：有目标色时一次识别批量点最多 3 个候选（`--batch-size`/`--batch-gap`）；解锁挡板时只点 1 个；检测到复活页面立即停止 | `tools/spool/quick.sh` |
 | `lines/` | 线条解放：自动检测网格并还原每条折线箭头，找出**当前所有可点击**线条，在外围标注编号与识别出的方向（不遮挡箭头），输出 JSON；默认每轮等画面稳定后全量识别当前所有可移除线条（首轮锁定网格 lattice，避免逐轮漂移；误点时游戏闪红的线条也计入遮挡，图判定后再用当前截图逐像素复核射线），依次点击后重新识别循环；复活页与爱心在识别时检查，减少即停手；`--batch-size`/`--gap`/`--batch-wait` 控制每批条数与节奏，`--max-clicks`/`--max-seconds` 为上限；`--click-log` 可把每次点击写入 `outputs/lines/lines_clicks.jsonl`（默认关闭），`--steps` 可额外输出顺序规划 | `tools/lines/quick.sh`（默认自动点击，`--once` 只标注） |
 | `dogs/` | 狗狗三消识别、标注与自动点击：一次识别选最多 3 只能进大狗窝且不重复品种的出口狗依次点击（`--batch-size`/`--batch-gap`）；无大狗窝目标时随机单只送小狗窝 | `tools/dogs/quick.sh`（默认 `--auto`，`--once` 只标注） |
-| `parking/` | 停车场接客：看广告解锁接驳位 + 自动接同色乘客；倾斜关卡只解锁不自动打，剩 1 空位停手 | `tools/parking/quick.sh`（见 `PLAN.md`） |
-| `ring/` | 环形岛接客：一次识别批量选「颜色不在接驳区且批内不重色」的车依次点击（`--batch-size`/`--batch-gap`）；全占用随机出车；空位 ≤1 且无新色提前结束；复活弹窗立即停手 | `tools/ring/quick.sh` |
+| `parking/` | 停车场接客（旧实现）：看广告解锁接驳位 + 自动接同色乘客；倾斜关卡只解锁不自动打，剩 1 空位停手 | `tools/parking/quick.sh`（见 `PLAN.md`） |
+| `ring/` | 环形岛接客（旧实现）：一次识别批量选「颜色不在接驳区且批内不重色」的车依次点击（`--batch-size`/`--batch-gap`）；全占用随机出车；空位 ≤1 且无新色提前结束；复活弹窗立即停手 | `tools/ring/quick.sh` |
+| `pickup/` | 接客工具（合并实现）：**默认自动判断游戏类型**（用 ring 独有底部按钮模板 + parking 独有顶部队列，不依赖接驳位状态，中途进入也有效），无需指定 `--profile`；两玩法都不判断队首乘客，统一按接驳区已有颜色选车（可开出、不撞色、批内不重色），差异只在批量大小与倾斜停手；必要时可 `--profile ring\|parking` 手动指定；不改动旧工具 | `tools/pickup/quick.sh`（`--once`/`--image` 可回测） |
 | `slots/` | 色块入槽：一批点第一排中颜色不在槽位且不重复的色块（全占用随机）；看广告解锁；复活/胜利界面立即停手 | `tools/slots/quick.sh` |
 | `ants/` | 搬砖大战：开局看广告解锁；只检查槽位和第一排候选块，一次选一批不在槽中的颜色投放（同色最多一槽）；福利弹窗点 X 关闭；复活弹窗立即停手；连续无法决策超过 `--idle-timeout`（默认 20 秒）停止；已点未入槽的颜色在 `--repeat-delay`（默认 8 秒）内不重复点；结束时发手机状态栏通知（`--no-notify` 关闭） | `tools/ants/quick.sh`（见 `PLAN.md`） |
 | `sand/` | 沙画收集：看广告解锁槽位到加号消失；批量选第一排不重复色桶依次点击（`--batch-size`/`--batch-gap`）；复活/通关弹窗立即停手 | `tools/sand/quick.sh`（见 `PLAN.md`） |
@@ -19,15 +20,19 @@
 
 ## 约定
 
+仓库级约定的单一事实来源是根目录 `AGENTS.md`（适用于所有 AI 编码助手与开发者），本节摘录与工具直接相关的部分。
+
 - 所有产物统一写到项目根目录 `outputs/<工具名>/`，该目录已在 `.gitignore` 中忽略，不会污染仓库；`tool_ensure_outputs <工具名>` 负责创建对应子目录。
+- 运行产物之外的中间文件（原始抓图、标注图、dry-run 图、调试 JSON、实验对照图等）同样统一放进 `outputs/<工具名>/`，不要写到仓库根目录、`tools/` 源码目录或 `/tmp`（`/tmp` 是小容量 tmpfs）。例如 `outputs/ring/ring_capture.png`、`outputs/parking/park_capture.png`。
 - 找不同标注图固定为 `outputs/find-diff/mark.png`（覆盖旧文件），方便反复查看同一路径。
 - `tools/` 内的脚本是本类工具的唯一来源，不依赖项目外的任何副本。
 
 ## 环境
 
-各工具共用同一个 Python 环境和一份依赖清单，安装一次即可。先激活你要用的环境（如 miniconda 的 `conda activate <环境名>`）：
+各工具共用 `big_deal` conda 环境和一份依赖清单，安装一次即可。运行前先 `conda activate big_deal`（解释器路径随机器而异，由 `tools/common/python_env.sh` 解析；避免使用未装 cv2 的系统 `python3`）：
 
 ```bash
+conda activate big_deal
 python -m pip install -r tools/requirements.txt
 ```
 
