@@ -309,7 +309,7 @@ def main():
     ap.add_argument("--once", action="store_true", help="兼容 quick.sh 入口标记")
     ap.add_argument("--image")
     ap.add_argument("--device")
-    ap.add_argument("--output", default="outputs/sand_annotated.png")
+    ap.add_argument("--output", default="outputs/sand/sand_annotated.png")
     args = ap.parse_args()
 
     img = cv2.imread(args.image) if args.image else grab(args.device)
@@ -328,6 +328,7 @@ def main():
         "free_button": result["free_button"],
         "revive": result["revive"], "victory": result["victory"],
     }, ensure_ascii=False))
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     cv2.imwrite(args.output, annotate(img, result))
     print("saved", args.output)
 

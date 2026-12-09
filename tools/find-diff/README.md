@@ -10,12 +10,12 @@
 在项目根目录执行：
 
 ```bash
-tools/find-diff/quick.sh                       # 抓手机截图 → 检测 → 标注 → outputs/mark.png
-tools/find-diff/quick.sh -o outputs            # 指定输出目录（默认 ./outputs）
+tools/find-diff/quick.sh                       # 抓手机截图 → 检测 → 标注 → outputs/find-diff/mark.png
+tools/find-diff/quick.sh -o outputs/find-diff  # 指定输出目录（默认 ./outputs/find-diff）
 tools/find-diff/quick.sh -f 已有图片.png        # 跳过抓图，直接处理本地图片
 ```
 
-默认只输出标记图 `mark.png`，覆盖同名旧文件，便于反复查看同一路径。
+默认只输出标记图 `outputs/find-diff/mark.png`，覆盖同名旧文件，便于反复查看同一路径。
 
 | 参数 | 作用 |
 |------|------|

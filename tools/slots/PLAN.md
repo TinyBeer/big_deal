@@ -70,7 +70,7 @@ tools/slots/
     unlock.png             解锁按钮整块模板（从右侧按钮裁 880~1065 × 1430~1585）
     revive_banner.png      本游戏复活横幅（已实拍，见第五节）
     victory_banner.png     本游戏「挑战成功」胜利横幅（已实拍，见第五节）
-outputs/
+outputs/slots/
   slots_annotated.png      --once 标注图（固定路径，覆盖更新）
   slots_dryrun.png         --dry-run 决策标注图
 ```
@@ -153,7 +153,7 @@ outputs/
 | 阶段 | 内容 | 交付 | 状态 |
 | --- | --- | --- | --- |
 | P0 | 规则确认 + 实机受控实验 | 本方案第二节结论 | ✅ |
-| P1 | 视觉识别 + 标注（`--once`） | `slots_vision.py`、`unlock.png`、`outputs/slots_annotated.png` | ✅ |
+| P1 | 视觉识别 + 标注（`--once`） | `slots_vision.py`、`unlock.png`、`outputs/slots/slots_annotated.png` | ✅ |
 | P2 | 决策 dry-run（只高亮不点击） | `slots_auto.py --dry-run` | ✅ |
 | P3 | 解锁 + 自动点击闭环 | `quick.sh` 默认自动模式 | ✅ |
 | P4 | 广告返回 / 安全验证 / 通知 / 参数收尾 | 完整流程 | ✅ |

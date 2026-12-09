@@ -16,7 +16,7 @@ set -euo pipefail
 # shellcheck source=../common/shell_runtime.sh
 source "$(cd "$(dirname "$0")" && pwd)/../common/shell_runtime.sh"
 tool_init_env SNACKS_PYTHON "$0"
-tool_ensure_outputs
+tool_ensure_outputs snacks
 
 mode="auto"
 args=()

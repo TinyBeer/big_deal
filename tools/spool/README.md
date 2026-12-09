@@ -12,13 +12,13 @@ tools/spool/quick.sh --once       # 只识别一次
 tools/spool/quick.sh --live       # 实时循环标注
 ```
 
-`quick.sh` 默认使用当前激活环境中的 Python（优先 `python`，找不到时回退 `python3`），可用 `SPOOL_PYTHON` 覆盖；输出路径固定，其余参数原样透传；输出默认 `outputs/spool_annotated.png`。
+`quick.sh` 默认使用当前激活环境中的 Python（优先 `python`，找不到时回退 `python3`），可用 `SPOOL_PYTHON` 覆盖；输出路径固定，其余参数原样透传；输出默认 `outputs/spool/spool_annotated.png`。
 
 不使用快速脚本时，也可直接调用：
 
 ```bash
 PY=python   # 当前激活环境中的解释器，也可用 SPOOL_PYTHON 指定
-$PY tools/spool/spool_assist.py --auto --output outputs/spool_annotated.png
+$PY tools/spool/spool_assist.py --auto --output outputs/spool/spool_annotated.png
 ```
 
 依赖由 `tools/requirements.txt` 统一管理，安装一次两个工具共用。OpenCV 为 headless 版，`--live` 在无 GUI 环境会自动改为每轮保存标注图。
@@ -49,7 +49,7 @@ $PY tools/spool/spool_assist.py --auto --dry-run
 | `--live` | 实时循环标注 | - |
 | `--auto` | 自动点击直到没有可操作线卷 | - |
 | `--interval` | 实时模式间隔秒 | `0.8` |
-| `--output` | 标注结果保存路径 | `spool_annotated.png` |
+| `--output` | 标注结果保存路径 | `outputs/spool/spool_annotated.png` |
 | `--targets` | 手动指定目标颜色，覆盖自动识别 | 自动识别 |
 | `--max-clicks` | 自动模式最大点击次数 | `200` |
 | `--max-seconds` | 自动模式最长运行秒数 | `600` |

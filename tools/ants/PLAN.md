@@ -29,7 +29,7 @@
 
 ## 用法
 ```bash
-tools/ants/quick.sh --once                       # 只识别一次，输出 outputs/ants_annotated.png
+tools/ants/quick.sh --once                       # 只识别一次，输出 outputs/ants/ants_annotated.png
 tools/ants/quick.sh --dry-run --max-clicks 3     # 试运行，不真点
 tools/ants/quick.sh                              # 默认：看广告解锁 + 自动搬运
 tools/ants/quick.sh --no-unlock                  # 跳过解锁

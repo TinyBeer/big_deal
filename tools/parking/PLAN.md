@@ -105,16 +105,16 @@
 
 ## 三、技术架构
 
-沿用统一约定：Python venv 在 `tools/requirements.txt`（numpy / Pillow / scipy / opencv-headless），入口 `tools/parking/quick.sh`，产物统一写 `outputs/`。建议拆成四个模块：
+沿用统一约定：Python venv 在 `tools/requirements.txt`（numpy / Pillow / scipy / opencv-headless），入口 `tools/parking/quick.sh`，产物统一写 `outputs/parking/`。建议拆成四个模块：
 
 ```
 tools/parking/
   quick.sh            统一入口（--once / --auto / --dry-run / --image）
-  calibrate.py        网格标定：从截图确定行列中心 → outputs/parking_grid.json
+  calibrate.py        网格标定：从截图确定行列中心 → outputs/parking/parking_grid.json
   parking_vision.py   抓图 + 识别（车/箭头/颜色/队列/P位） + 标注输出
   parking_auto.py     决策 + 点击 + 广告解锁 + 通知（复用 spool/dogs 的公共逻辑）
   templates/          箭头方向、解锁图标、愤怒脸、道具等小模板
-outputs/
+outputs/parking/
   parking_grid.json   标定结果（一次标定，跨局复用）
   parking_annotated.png 每轮标注图
 ```
@@ -127,7 +127,7 @@ outputs/
 
 ### 1. 网格标定（关键前置）
 - 棋盘区域约 `x=40~1040, y=990~1810`（1080×2400 图上），横车/竖车交错排列。
-- 参考连连看 `llk_calibrate.py` 的思路：**一次标定**确定每格中心坐标，存 `outputs/parking_grid.json`，跨关卡复用；不同布局再单独标定。
+- 参考连连看 `llk_calibrate.py` 的思路：**一次标定**确定每格中心坐标，存 `outputs/parking/parking_grid.json`，跨关卡复用；不同布局再单独标定。
 - 需要区分「一格一车」的粗网格还是「横车占2细格」的细网格，标定时由人工确认。
 
 ### 2. 车辆识别（每格）

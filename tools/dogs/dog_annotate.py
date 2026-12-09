@@ -4,7 +4,7 @@
 用法：
   python tools/dogs/dog_annotate.py                       # adb 抓当前画面
   python tools/dogs/dog_annotate.py --image shot.png      # 标注本地截图
-  python tools/dogs/dog_annotate.py --once --output outputs/dog_annotated.png
+  python tools/dogs/dog_annotate.py --once --output outputs/dogs/dog_annotated.png
 
 只做识别与标注，不点击。紫蛋/冰蛋按规则忽略（紫蛋到出口会变狗，冰蛋消除后会变狗）。
 """
@@ -258,7 +258,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", help="本地截图路径；不传则 adb 抓图")
     ap.add_argument("--device", help="adb 设备序列号")
-    ap.add_argument("--output", default="outputs/dog_annotated.png")
+    ap.add_argument("--output", default="outputs/dogs/dog_annotated.png")
     args = ap.parse_args()
     img = cv2.imread(args.image) if args.image else grab(args.device)
     if img is None:

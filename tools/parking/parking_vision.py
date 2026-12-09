@@ -567,7 +567,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image")
     ap.add_argument("--device")
-    ap.add_argument("--output", default="outputs/parking_annotated.png")
+    ap.add_argument("--output", default="outputs/parking/parking_annotated.png")
     ap.add_argument("--head-side", default="left", choices=["left", "right"])
     args = ap.parse_args()
 
@@ -587,6 +587,7 @@ def main():
         "tilt": res["tilt"],
     }, ensure_ascii=False))
     vis = annotate(img, res)
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     cv2.imwrite(args.output, vis)
     print("saved", args.output)
 

@@ -14,7 +14,7 @@
 #   tools/ants/quick.sh --device <serial>
 #   tools/ants/palette_calibrate.py                   # 从上方像素画重新标定颜色池
 #
-# 输出: outputs/ants_annotated.png（覆盖更新）
+# 输出: outputs/ants/ants_annotated.png（覆盖更新）
 #
 # 解释器: 见 tools/common/python_env.sh（ANTS_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
@@ -29,14 +29,14 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs ants
 tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 搬砖大战 · 识别一次"
   tool_strip_flag --once "$@"
   ARGS=("${STRIPPED_ARGS[@]}")
-  exec "$PY" "$TOOL_DIR/ants_vision.py" --output "$ROOT/outputs/ants_annotated.png" "${ARGS[@]}"
+  exec "$PY" "$TOOL_DIR/ants_vision.py" --output "$ROOT/outputs/ants/ants_annotated.png" "${ARGS[@]}"
 fi
 
 if [[ " $* " == *" --dry-run "* ]]; then

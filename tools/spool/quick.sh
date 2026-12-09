@@ -10,14 +10,14 @@
 #   tools/spool/quick.sh --device <serial>      # 指定 adb 设备
 #   tools/spool/quick.sh --batch-size 4 --batch-gap 0.3  # 一次识别批量点 4 个目标色
 #
-# 输出: outputs/spool_annotated.png（传 --output 可覆盖）
+# 输出: outputs/spool/spool_annotated.png（传 --output 可覆盖）
 # 解释器: 见 tools/common/python_env.sh（SPOOL_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/common/shell_runtime.sh"
 tool_init_env SPOOL_PYTHON "$0" || exit 1
-OUT="$ROOT/outputs/spool_annotated.png"
+OUT="$ROOT/outputs/spool/spool_annotated.png"
 
 for a in "$@"; do
   case "$a" in
@@ -38,7 +38,7 @@ args=()
 if [ "$has_out" -eq 0 ]; then args+=(--output "$OUT"); fi
 if [ "$has_mode" -eq 0 ]; then args+=(--auto); fi
 
-tool_ensure_outputs
+tool_ensure_outputs spool
 echo "▶ 线卷三消"
 echo "  输出: $OUT"
 if [ "$has_mode" -eq 0 ]; then echo "  模式: --auto（默认，可用 --once / --live 覆盖）"; fi

@@ -8,7 +8,7 @@
 #   tools/slots/quick.sh --no-unlock --no-notify --max-clicks 5
 #   tools/slots/quick.sh --device <serial>      # 指定 adb 设备
 #
-# 输出: outputs/slots_annotated.png（--once）/ outputs/slots_dryrun.png（--dry-run）
+# 输出: outputs/slots/slots_annotated.png（--once）/ outputs/slots/slots_dryrun.png（--dry-run）
 #
 # 解释器: 见 tools/common/python_env.sh（SLOTS_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
@@ -23,12 +23,12 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs slots
 tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 色块入槽 · 识别一次"
-  exec "$PY" "$TOOL_DIR/slots_vision.py" --output "$ROOT/outputs/slots_annotated.png" "$@"
+  exec "$PY" "$TOOL_DIR/slots_vision.py" --output "$ROOT/outputs/slots/slots_annotated.png" "$@"
 fi
 
 if [[ " $* " == *" --dry-run "* ]]; then

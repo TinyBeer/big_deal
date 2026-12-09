@@ -425,7 +425,7 @@ def main():
     ap = argparse.ArgumentParser(description="搬砖大战 · 识别一次并输出标注图")
     ap.add_argument("--device", help="adb 设备序列号")
     ap.add_argument("--input", help="从本地图片读取（调试用）")
-    ap.add_argument("--output", default="/home/beer/workspace/big_deal/outputs/ants_annotated.png")
+    ap.add_argument("--output", default="outputs/ants/ants_annotated.png")
     ap.add_argument("--json", default="")
     args = ap.parse_args()
 

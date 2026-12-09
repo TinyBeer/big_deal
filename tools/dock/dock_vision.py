@@ -250,7 +250,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image")
     ap.add_argument("--device")
-    ap.add_argument("--output", default="outputs/dock_annotated.png")
+    ap.add_argument("--output", default="outputs/dock/dock_annotated.png")
     args = ap.parse_args()
 
     img = cv2.imread(args.image) if args.image else grab(args.device)
@@ -262,6 +262,7 @@ def main():
                       "count": res["count"], "game": res["game"],
                       "claim": bool(res["claim"])}, ensure_ascii=False))
     out = annotate(img, res)
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     cv2.imwrite(args.output, out)
     print("saved", args.output)
 

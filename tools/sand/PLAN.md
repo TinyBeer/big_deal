@@ -74,7 +74,7 @@ tools/sand/
     unlock_title.png    「解锁槽位」标题（2026-11-23 重裁：x282~792/y548~718，旧版偏左；新模板 解锁 1.0 / 普通 0.25 / 复活 0.72，阈值 0.85 不误判）
     revive_banner.png   复活弹窗（2026-11-23 实机抓取；自匹配 1.0 / 普通画面 0.22 / 解锁弹窗 0.44）
     victory_banner.png  通关弹窗「恭喜通关!」标题（已抓，x180~900/y455~625；自匹配 1.0 / 普通 0.25 / 复活 0.36 / 解锁 0.29）
-outputs/
+outputs/sand/
   sand_annotated.png    --once 标注图
   sand_dryrun.png       --dry-run 决策标注图
 ```

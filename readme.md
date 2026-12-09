@@ -47,7 +47,7 @@ big_deal/
 │   ├── panda_browse/     # 熊猫乐园浏览任务自动化（固定停留后返回）
 │   ├── common/           # 共用模块：notify.py 统一各工具的手机状态栏通知
 │   └── requirements.txt  # 各工具共用的 Python 依赖
-└── outputs/              # 工具运行产物（已 gitignore）
+└── outputs/              # 工具运行产物，按工具名分子目录（已 gitignore）
 ```
 
 ## 快速开始
@@ -69,7 +69,7 @@ python -m pip install -r tools/requirements.txt
 **找不同**（手机停在关卡界面）：
 
 ```bash
-tools/find-diff/quick.sh                   # 抓图 → 检测 → outputs/mark.png
+tools/find-diff/quick.sh                   # 抓图 → 检测 → outputs/find-diff/mark.png
 tools/find-diff/quick.sh -f 某张图.png      # 跳过抓图，处理本地图片
 ```
 
@@ -77,11 +77,11 @@ tools/find-diff/quick.sh -f 某张图.png      # 跳过抓图，处理本地图�
 
 ```bash
 tools/lines/quick.sh                       # 默认：每轮全量识别 → 批量点击 → 循环到无可点击线或命中停止条件
-tools/lines/quick.sh --once                # 只识别标注，不点击 → outputs/lines_annotated.png + lines_free.json
+tools/lines/quick.sh --once                # 只识别标注，不点击 → outputs/lines/lines_annotated.png + lines_free.json
 tools/lines/quick.sh --image shot.png --dry-run  # 离线试运行：只打印要点击的坐标
 tools/lines/quick.sh --max-clicks 3 --no-notify  # 限制点击步数 / 关闭状态栏通知
-tools/lines/quick.sh --batch-size 4 --gap 0.45   # 每批最多 4 条、批内间隔 0.45s（默认）
-tools/lines/quick.sh --click-log            # 可选：每次点击写入 outputs/lines_clicks.jsonl（默认关闭）
+tools/lines/quick.sh --batch-size 8 --gap 0.30   # 每批最多 8 条、批内间隔 0.30s（默认）
+tools/lines/quick.sh --click-log            # 可选：每次点击写入 outputs/lines/lines_clicks.jsonl（默认关闭）
 ```
 
 停止条件：已无可点击线条、复活页、爱心减少、`--max-clicks`、`--max-seconds`。调试用参数还有 `--batch-wait`、`--dry-run`、`--once`、`--steps`（额外顺序规划，仅 `--once` 下有意义）。
@@ -89,7 +89,7 @@ tools/lines/quick.sh --click-log            # 可选：每次点击写入 output
 **线卷三消**：
 
 ```bash
-tools/spool/quick.sh                # 默认自动点击，输出 outputs/spool_annotated.png
+tools/spool/quick.sh                # 默认自动点击，输出 outputs/spool/spool_annotated.png
 tools/spool/quick.sh --once         # 只识别一次
 ```
 
@@ -112,7 +112,7 @@ tools/parking/quick.sh                                        # 默认：解锁�
 **环形岛接客**（与停车场接客类似，但乘客在环形岛上旋转；一次识别选一批「颜色不在接驳区且批内不重色」的车依次点击，全占用时随机出车；空位 ≤1 且无新颜色车时提前结束）：
 
 ```bash
-tools/ring/quick.sh --once                                    # 只识别一次，输出 outputs/ring_annotated.png
+tools/ring/quick.sh --once                                    # 只识别一次，输出 outputs/ring/ring_annotated.png
 tools/ring/quick.sh --dry-run                                 # 试运行，演示解锁与批量选车但不真点
 tools/ring/quick.sh --batch-size 3 --batch-gap 0.35            # 每批最多 3 辆不重色车，批内间隔 0.35s（默认）
 tools/ring/quick.sh --no-unlock --no-notify --max-clicks N     # 续跑：不解锁、不通知、限 N 步
@@ -122,7 +122,7 @@ tools/ring/quick.sh                                           # 默认：解锁�
 **接驳位解锁**（螺丝/叉车类消除：顶部槽位带「解锁」按钮，点它看广告后该位解锁；福利弹窗点 X 关掉）：
 
 ```bash
-tools/dock/quick.sh --once            # 只识别一次，输出 outputs/dock_annotated.png
+tools/dock/quick.sh --once            # 只识别一次，输出 outputs/dock/dock_annotated.png
 tools/dock/quick.sh --dry-run         # 试运行，只演示第一步
 tools/dock/quick.sh --max-unlock 3    # 默认自动解锁，直到没有「解锁」按钮
 tools/dock/quick.sh --ad-wait 18      # 广告落地页倒计时更长时调大
@@ -131,7 +131,7 @@ tools/dock/quick.sh --ad-wait 18      # 广告落地页倒计时更长时调大
 **色块入槽**（点底部第一排中颜色不在槽位的色块，全占用则随机点一个；看广告解锁左右槽位）：
 
 ```bash
-tools/slots/quick.sh --once                                   # 只识别一次，输出 outputs/slots_annotated.png
+tools/slots/quick.sh --once                                   # 只识别一次，输出 outputs/slots/slots_annotated.png
 tools/slots/quick.sh --dry-run                                # 试运行，只演示第一步决策
 tools/slots/quick.sh --no-unlock --no-notify --max-clicks 5    # 续跑：不解锁、不通知、限 5 步
 tools/slots/quick.sh                                          # 默认：解锁 + 自动点击 + 通知
@@ -140,7 +140,7 @@ tools/slots/quick.sh                                          # 默认：解锁 
 **沙画收集**（开局看广告解锁槽位到加号消失；每批选第一排中**颜色不重复**的桶依次点击；复活/通关弹窗立即停手）：
 
 ```bash
-tools/sand/quick.sh --once                                    # 只识别一次，输出 outputs/sand_annotated.png
+tools/sand/quick.sh --once                                    # 只识别一次，输出 outputs/sand/sand_annotated.png
 tools/sand/quick.sh --dry-run                                 # 试运行，演示批量选桶但不真点
 tools/sand/quick.sh --no-unlock --no-notify --max-clicks 6     # 续跑：不解锁、不通知、限 6 次点击
 tools/sand/quick.sh --batch-size 3 --batch-gap 0.15            # 每批最多 3 个不重复色、点击间隔 0.15s
@@ -150,8 +150,8 @@ tools/sand/quick.sh                                           # 默认：解锁 
 **零食/饮料识别**（本关专用：在商品最小外接矩形内用模板匹配标注棋盘上所有零食/饮料，并标出右上角退出按钮；顾客气泡里的同款图不算，被手势遮挡的商品也能识别）：
 
 ```bash
-tools/snacks/quick.sh --once                                  # 只标注 → outputs/snacks_annotated.png
-tools/snacks/quick.sh --once --image outputs/shot.png         # 处理本地截图
+tools/snacks/quick.sh --once                                  # 只标注 → outputs/snacks/snacks_annotated.png
+tools/snacks/quick.sh --once --image outputs/snacks/shot.png  # 处理本地截图
 tools/snacks/quick.sh --dry-run                               # 打印点击顺序与轮数，不点击
 tools/snacks/quick.sh --rounds 3                              # 完整流程重复 3 轮（默认 1 轮）
 tools/snacks/quick.sh                                         # 默认：开局状态处理 + 10 步固定顺序点击 + 通知

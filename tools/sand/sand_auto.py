@@ -326,7 +326,8 @@ def auto_run(args):
 
         if args.dry_run:
             out = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__)))), "outputs", "sand_dryrun.png")
+                os.path.abspath(__file__)))), "outputs", "sand", "sand_dryrun.png")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
             cv2.imwrite(out, sv.annotate(stable, result, batch))
             print("[dry] 标注图: " + out, flush=True)
             break

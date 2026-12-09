@@ -750,7 +750,7 @@ def main():
     ap.add_argument("--live", action="store_true", help="实时循环标注")
     ap.add_argument("--auto", action="store_true", help="自动点击直到没有可操作线卷")
     ap.add_argument("--interval", type=float, default=0.8, help="实时模式间隔秒")
-    ap.add_argument("--output", default="spool_annotated.png", help="标注结果保存路径")
+    ap.add_argument("--output", default="outputs/spool/spool_annotated.png", help="标注结果保存路径")
     ap.add_argument("--targets", nargs="*", choices=list(COLORS),
                     help="手动指定目标颜色，覆盖自动识别")
     ap.add_argument("--max-clicks", type=int, default=200, help="自动模式最大点击次数")
@@ -787,6 +787,7 @@ def main():
                     help="顶层挡板检测的最小封闭区面积（1080 宽量级，过小易把空隙当挡板）")
     add_notify_args(ap, "spool", TOOL_NAME, default_message="线卷三消已完成")
     args = ap.parse_args()
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
 
     def step(img):
         big, small, targets = analyze(img)

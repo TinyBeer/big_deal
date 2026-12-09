@@ -11,7 +11,7 @@
 #   tools/sand/quick.sh --batch-size 3              # 每批最多点 3 个不重复色（0=不限）
 #   tools/sand/quick.sh --batch-gap 0.15            # 批次内点击间隔秒数
 #
-# 输出: outputs/sand_annotated.png（--once）/ outputs/sand_dryrun.png（--dry-run）
+# 输出: outputs/sand/sand_annotated.png（--once）/ outputs/sand/sand_dryrun.png（--dry-run）
 #
 # 解释器: 见 tools/common/python_env.sh（SAND_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
@@ -26,12 +26,12 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs sand
 tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 沙画收集 · 识别一次"
-  exec "$PY" "$TOOL_DIR/sand_vision.py" --output "$ROOT/outputs/sand_annotated.png" "$@"
+  exec "$PY" "$TOOL_DIR/sand_vision.py" --output "$ROOT/outputs/sand/sand_annotated.png" "$@"
 fi
 
 if [[ " $* " == *" --dry-run "* ]]; then

@@ -8,7 +8,7 @@
 #   tools/dock/quick.sh --max-unlock 3 --ad-wait 18
 #   tools/dock/quick.sh --device <serial>
 #
-# 输出: outputs/dock_annotated.png（--once）
+# 输出: outputs/dock/dock_annotated.png（--once）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,12 +21,12 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs dock
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 接驳位解锁 · 识别一次"
   tool_strip_flag --once "$@"
-  exec "$PY" "$TOOL_DIR/dock_vision.py" --output "$ROOT/outputs/dock_annotated.png" "${STRIPPED_ARGS[@]}"
+  exec "$PY" "$TOOL_DIR/dock_vision.py" --output "$ROOT/outputs/dock/dock_annotated.png" "${STRIPPED_ARGS[@]}"
 fi
 
 echo "▶ 接驳位解锁 · 自动模式"

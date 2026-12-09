@@ -55,7 +55,7 @@ tools/snacks/
   add_template.py      给本关补新商品模板
   catalog.json         商品模板 -> 名称/类别
   templates/*.png      本关 6 类商品 + 退出按钮 + 积分商店叉号 + 开始游戏按钮 + 助力礼包 No thanks + 两个入口（入口页页签 / 任务页卡片）截图样本
-outputs/
+outputs/snacks/
   snacks_annotated.png 标注图（固定路径，覆盖更新；唯一产物）
 ```
 

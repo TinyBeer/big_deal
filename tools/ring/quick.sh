@@ -28,7 +28,7 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs ring
 tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 
 if [[ " $* " == *" --once "* ]]; then

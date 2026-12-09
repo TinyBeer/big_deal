@@ -415,7 +415,7 @@ def main():
     ap.add_argument("--layout", default="auto", choices=["auto", "v", "h"])
     ap.add_argument("--top", default=None)
     ap.add_argument("--bot", default=None)
-    ap.add_argument("--outdir", default="outputs")
+    ap.add_argument("--outdir", default="outputs/find-diff")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
 

@@ -29,7 +29,7 @@ from common.adb import tap as adb_tap
 from common.notify import add_notify_args, send_notify
 
 ROOT = "/home/beer/workspace/big_deal"
-ANNOTATED = os.path.join(ROOT, "outputs", "ants_annotated.png")
+ANNOTATED = os.path.join(ROOT, "outputs", "ants", "ants_annotated.png")
 RETURN_TEXTS = ("点击立即返回", "返回游戏")
 TOOL_NAME = "搬砖大战"
 # 点击后最少保护多久才允许因“已在槽里看到”而解除冷却。太短会在入槽动画

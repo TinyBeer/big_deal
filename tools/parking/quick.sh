@@ -8,7 +8,7 @@
 #   tools/parking/quick.sh --no-unlock            # 跳过开局解锁
 #   tools/parking/quick.sh --device <serial>      # 指定 adb 设备
 #
-# 输出: outputs/parking_annotated.png（--once）
+# 输出: outputs/parking/parking_annotated.png（--once）
 #
 # 解释器: 见 tools/common/python_env.sh（PARKING_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
@@ -23,12 +23,12 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs parking
 
 if [[ " $* " == *" --once "* ]]; then
   echo "▶ 停车场接客 · 识别一次"
   tool_strip_flag --once "$@"
-  exec "$PY" "$TOOL_DIR/parking_vision.py" --output "$ROOT/outputs/parking_annotated.png" "${STRIPPED_ARGS[@]}"
+  exec "$PY" "$TOOL_DIR/parking_vision.py" --output "$ROOT/outputs/parking/parking_annotated.png" "${STRIPPED_ARGS[@]}"
 fi
 
 echo "▶ 停车场接客 · 自动模式（默认打通单关）"

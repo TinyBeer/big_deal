@@ -49,7 +49,7 @@ ENTRY_TAB_TEMPLATES = [
 
 
 def default_output(name):
-    return os.path.join(ROOT, "outputs", name)
+    return os.path.join(ROOT, "outputs", "snacks", name)
 
 
 def load_catalog():
@@ -424,6 +424,7 @@ def main():
         print("抓图/读图失败", file=sys.stderr)
         return 1
     result = analyze(img, args.threshold, not args.no_unknown)
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     cv2.imwrite(args.output, annotate(img, result, args.show_roi))
     c = result["counts"]
     print("识别完成：零食 %d · 饮料 %d · 共 %d（遮挡 %d） · 退出按钮 %s" % (

@@ -13,7 +13,7 @@ tools/dogs/quick.sh --once
 tools/dogs/quick.sh --once --image shot.png
 ```
 
-输出 `outputs/dog_annotated.png`，并在终端打印 JSON 摘要（大狗窝、小狗窝、廊道出口品种）。
+输出 `outputs/dogs/dog_annotated.png`，并在终端打印 JSON 摘要（大狗窝、小狗窝、廊道出口品种）。
 
 ## 标注内容
 

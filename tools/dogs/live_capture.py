@@ -42,7 +42,7 @@ def capture_once(outdir, idx):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--output", default="outputs/dogs_live")
+    ap.add_argument("--output", default="outputs/dogs/live")
     ap.add_argument("--interval", type=float, default=60.0)
     ap.add_argument("--count", type=int, default=15)
     ap.add_argument("--first-delay", type=float, default=5.0)

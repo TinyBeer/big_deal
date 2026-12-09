@@ -4,7 +4,7 @@
 # 用法：
 #   source "$ROOT/tools/common/shell_runtime.sh"
 #   tool_init_env ANTS_PYTHON "$0"
-#   tool_ensure_outputs
+#   tool_ensure_outputs <工具名>
 #   tool_auto_device --device "$@"; set -- "${TOOL_ARGS[@]}"
 #   tool_strip_flag --once "$@"; ARGS=("${STRIPPED_ARGS[@]}")
 #   tool_print_help 2 19 "$0"
@@ -24,7 +24,7 @@ tool_init_env() {
 }
 
 tool_ensure_outputs() {
-  mkdir -p "$ROOT/outputs"
+  mkdir -p "$ROOT/outputs${1:+/$1}"
 }
 
 # 未显式指定设备时探测第一台 adb 设备，结果放到全局数组 TOOL_ARGS。

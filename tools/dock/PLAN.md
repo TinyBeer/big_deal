@@ -53,7 +53,7 @@
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
-| `--once` | - | 只识别一次，输出 `outputs/dock_annotated.png` |
+| `--once` | - | 只识别一次，输出 `outputs/dock/dock_annotated.png` |
 | `--dry-run` | off | 只打印要点的坐标，不点击、不通知 |
 | `--max-unlock` | 6 | 本轮最多解锁几个 |
 | `--max-seconds` | 420 | 总超时 |

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 一条命令完成：抓手机截图 → 找不同检测 → 合并碎框重排编号 → 输出标记图
 # 用法:
-#   quick.sh                          # 输出 ./outputs/mark.png（仅标记图，默认）
+#   quick.sh                          # 输出 ./outputs/find-diff/mark.png（仅标记图，默认）
 #   quick.sh -o /path/out             # 指定输出目录
 #   quick.sh -n mark                  # 固定文件名前缀（默认 mark，覆盖旧文件）
 #   quick.sh -k 2                     # 输出数量：1=标记图 2=+预览 3=+对比表 4=+原始截图
@@ -11,7 +11,7 @@
 # 解释器: 见 tools/common/python_env.sh（FIND_DIFF_PYTHON > 当前激活环境 > PATH）
 set -euo pipefail
 
-OUTDIR="./outputs"
+OUTDIR="./outputs/find-diff"
 NAME="mark"
 NUM=1
 SERIAL=""

@@ -12,5 +12,5 @@ for a in "$@"; do
     -h|--help) tool_print_help 2 6 "$0"; exit 0 ;;
   esac
 done
-tool_ensure_outputs
+tool_ensure_outputs panda_browse
 exec "$PY" "$TOOL_DIR/panda_auto.py" "$@"

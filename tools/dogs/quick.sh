@@ -27,11 +27,11 @@ for a in "$@"; do
   esac
 done
 
-tool_ensure_outputs
+tool_ensure_outputs dogs
 if [ "$mode" = "once" ]; then
   has_out=0
   for a in "${args[@]}"; do [ "$a" = "--output" ] && has_out=1; done
-  if [ "$has_out" -eq 0 ]; then args=(--output "$ROOT/outputs/dog_annotated.png" "${args[@]}"); fi
+  if [ "$has_out" -eq 0 ]; then args=(--output "$ROOT/outputs/dogs/dog_annotated.png" "${args[@]}"); fi
   echo "▶ 狗狗三消（标注一次）"
   exec "$PY" "$TOOL_DIR/dog_annotate.py" "${args[@]}"
 fi
