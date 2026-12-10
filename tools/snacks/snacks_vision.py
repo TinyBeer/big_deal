@@ -41,6 +41,8 @@ EXIT_ROI = (880, 110, 1080, 240)    # 退出按钮搜索区（基准坐标）
 SHOP_CLOSE_TEMPLATE = "shop_close.png"  # 积分兑换商店右上角的红色叉号
 SHOP_CLOSE_ROI = (850, 0, 1080, 800)    # 叉号搜索区（基准坐标）
 START_GAME_TEMPLATE = "start_game.png"  # 游戏主界面的「开始游戏」按钮
+START_GAME_ROI = (200, 1800, 880, 2200)    # 按钮搜索区（基准坐标），避开两侧「菜谱」等图标
+START_GAME_SCALES = (0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10)  # 按钮有缩放动画，多尺度取最高分
 GIFT_NO_THANKS_TEMPLATE = "gift_no_thanks.png"  # 助力礼包弹窗的「No thanks」
 ENTRY_TAB_TEMPLATES = [
     "entry_tab.png",       # 游戏入口页「真香摆摊日记」页签
@@ -114,8 +116,11 @@ def detect_shop_close(img, sx, sy, threshold=0.85):
 def detect_start_game(img, sx, sy, threshold=0.6):
     """游戏主界面的橙色「开始游戏」按钮，返回 bbox/center 或 None。
 
-    img 可以是单帧，也可以是多帧列表：按钮有缩放动画，匹配分在 0.37~0.95
-    之间跳，逐帧匹配后取最高分那帧，避免恰好采样到低分帧而漏检。
+    按钮有持续缩放动画（实测尺寸在模板的 0.8~1.1 倍之间变化），固定尺寸模板
+    匹配会随缩放掉到 0.34 而漏检。这里在底部 ROI 内按多个尺度缩放模板匹配，
+    取所有尺度中的最高分，使检测对按钮大小不敏感。
+    img 可以是单帧，也可以是多帧列表：逐帧检测后取最高分那帧，进一步覆盖
+    动画带来的颜色/位置波动。
     """
     if isinstance(img, (list, tuple)):
         best = None
@@ -127,19 +132,31 @@ def detect_start_game(img, sx, sy, threshold=0.6):
     tpl = cv2.imread(os.path.join(DIR, "templates", START_GAME_TEMPLATE))
     if tpl is None:
         return None
-    tw = max(10, int(round(tpl.shape[1] * sx)))
-    th = max(10, int(round(tpl.shape[0] * sy)))
-    tpl = cv2.resize(tpl, (tw, th), interpolation=cv2.INTER_AREA) \
-        if (tw, th) != (tpl.shape[1], tpl.shape[0]) else tpl
-    if img.shape[0] < th or img.shape[1] < tw:
+    x0, y0, x1, y1 = [int(v * s) for v, s in
+                      zip(START_GAME_ROI, (sx, sy, sx, sy))]
+    x1, y1 = min(x1, img.shape[1]), min(y1, img.shape[0])
+    roi = img[y0:y1, x0:x1]
+    if roi.shape[0] < 30 or roi.shape[1] < 30:
         return None
-    _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED))
-    if score < threshold:
+    best = None
+    for scale in START_GAME_SCALES:
+        tw = max(10, int(round(tpl.shape[1] * sx * scale)))
+        th = max(10, int(round(tpl.shape[0] * sy * scale)))
+        t = cv2.resize(tpl, (tw, th), interpolation=cv2.INTER_AREA) \
+            if (tw, th) != (tpl.shape[1], tpl.shape[0]) else tpl
+        if roi.shape[0] < th or roi.shape[1] < tw:
+            continue
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED))
+        if best is None or score > best["raw_score"]:
+            bx, by = x0 + loc[0], y0 + loc[1]
+            best = {"bx": bx, "by": by, "bw": tw, "bh": th,
+                    "center": [bx + tw // 2, by + th // 2],
+                    "score": round(float(score), 4), "scale": scale,
+                    "raw_score": float(score)}
+    if best is None or best["raw_score"] < threshold:
         return None
-    bx, by = loc
-    return {"bx": bx, "by": by, "bw": tw, "bh": th,
-            "center": [bx + tw // 2, by + th // 2],
-            "score": round(float(score), 4)}
+    del best["raw_score"]
+    return best
 
 
 def detect_entry_tab(img, sx, sy, threshold=0.85):

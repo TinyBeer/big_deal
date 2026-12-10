@@ -154,7 +154,8 @@ def start_game_if_needed(serial, img=None):
     if hit is None:
         return False
     tap(hit["center"][0], hit["center"][1], serial=serial, touch=True)
-    print("检测到游戏主界面，已点开始游戏，等待 %.1fs" % START_GAME_WAIT, flush=True)
+    print("检测到游戏主界面，已点开始游戏（尺度 %.2f，匹配 %.4f），等待 %.1fs" %
+          (hit.get("scale", 1.0), hit.get("score", 0.0), START_GAME_WAIT), flush=True)
     time.sleep(START_GAME_WAIT)
     return True
 
@@ -166,19 +167,32 @@ def handle_interrupts(serial, max_rounds=6):
     关商店红叉 → 点开始游戏 → 关新弹的助力礼包 → 处理可能出现的广告页。
     一轮里发生过操作就再按同顺序走一轮；直到某一轮五项都没命中，
     才认为已进入关卡，立刻返回去点零食饮料，不再检测界面。
+
+    若开场流程已启动（命中过入口或商店）却始终没匹配到「开始游戏」，
+    直接抛错终止，由 main 发失败通知，绝不带着错误界面继续点零食。
     """
+    saw_opening = False
+    clicked_start = False
     for _ in range(max_rounds):
         changed = click_entry_if_needed(serial)
+        if changed:
+            saw_opening = True
         if close_shop_if_needed(serial):
             changed = True
+            saw_opening = True
         if start_game_if_needed(serial):
             changed = True
+            clicked_start = True
         if dismiss_gift_if_needed(serial, grab(serial, check=True)):
             changed = True
         if back_from_ad_if_needed(serial):
             changed = True
         if not changed:
+            if saw_opening and not clicked_start:
+                raise RuntimeError("开场流程已启动，但未匹配到开始游戏按钮，终止任务")
             return False
+    if saw_opening and not clicked_start:
+        raise RuntimeError("开场流程已启动，但未匹配到开始游戏按钮，终止任务")
     return True
 
 
