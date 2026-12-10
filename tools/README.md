@@ -2,6 +2,19 @@
 
 本目录集中管理截图类游戏辅助工具，与 AutoJS 京东任务主体（`main.js` / `modules/`）分离。
 
+## 快速启动（统一入口）
+
+`tools/run.sh` 自动准备 `big_deal` 环境，无需手动 `conda activate` 或记忆各工具路径。不带参数时走**默认模式**；工具名之后的参数会原样透传给对应的 `quick.sh`：
+
+```bash
+bash tools/run.sh                    # 交互式菜单选择工具（默认模式）
+bash tools/run.sh ants               # 直接启动指定工具（默认模式）
+bash tools/run.sh snacks --rounds 3  # 透传参数：snacks 跑 3 轮
+bash tools/run.sh list               # 列出全部可用工具
+```
+
+`--once` / `--dry-run` 等其它模式也可用同样方式透传。
+
 | 目录 | 用途 | 入口 |
 |------|------|------|
 | `find-diff/` | 找不同（找茬）差异检测与标注 | `tools/find-diff/quick.sh` |
@@ -10,7 +23,7 @@
 | `dogs/` | 狗狗三消识别、标注与自动点击：一次识别选最多 3 只能进大狗窝且不重复品种的出口狗依次点击（`--batch-size`/`--batch-gap`）；无大狗窝目标时随机单只送小狗窝 | `tools/dogs/quick.sh`（默认 `--auto`，`--once` 只标注） |
 | `parking/` | 停车场接客（旧实现）：看广告解锁接驳位 + 自动接同色乘客；倾斜关卡只解锁不自动打，剩 1 空位停手 | `tools/parking/quick.sh`（见 `PLAN.md`） |
 | `ring/` | 环形岛接客（旧实现）：一次识别批量选「颜色不在接驳区且批内不重色」的车依次点击（`--batch-size`/`--batch-gap`）；全占用随机出车；空位 ≤1 且无新色提前结束；复活弹窗立即停手 | `tools/ring/quick.sh` |
-| `pickup/` | 接客工具（合并实现）：**默认自动判断游戏类型**（用 ring 独有底部按钮模板 + parking 独有顶部队列，不依赖接驳位状态，中途进入也有效），无需指定 `--profile`；两玩法都不判断队首乘客，统一按接驳区已有颜色选车（可开出、不撞色、批内不重色），差异只在批量大小与倾斜停手；必要时可 `--profile ring\|parking` 手动指定；不改动旧工具 | `tools/pickup/quick.sh`（`--once`/`--image` 可回测） |
+| `pickup/` | 接客工具（合并实现）：**默认自动判断游戏类型**（用 ring 独有底部按钮模板 + parking 独有顶部队列，不依赖接驳位状态，中途进入也有效），无需指定 `--profile`；两玩法都不判断队首乘客，统一按接驳区已有颜色选车（可开出、不撞色、批内不重色），差异只在批量大小与旋转圆盘停手（parking 开局检测到旋转圆盘关卡立即停，`--allow-rotary` 可豁免；常规斜着的车不停）；必要时可 `--profile ring\|parking` 手动指定；不改动旧工具 | `tools/pickup/quick.sh`（`--once`/`--image` 可回测） |
 | `slots/` | 色块入槽：一批点第一排中颜色不在槽位且不重复的色块（全占用随机）；看广告解锁；复活/胜利界面立即停手 | `tools/slots/quick.sh` |
 | `ants/` | 搬砖大战：开局看广告解锁；只检查槽位和第一排候选块，一次选一批不在槽中的颜色投放（同色最多一槽）；福利弹窗点 X 关闭；复活弹窗立即停手；连续无法决策超过 `--idle-timeout`（默认 20 秒）停止；已点未入槽的颜色在 `--repeat-delay`（默认 8 秒）内不重复点；结束时发手机状态栏通知（`--no-notify` 关闭） | `tools/ants/quick.sh`（见 `PLAN.md`） |
 | `sand/` | 沙画收集：看广告解锁槽位到加号消失；批量选第一排不重复色桶依次点击（`--batch-size`/`--batch-gap`）；复活/通关弹窗立即停手 | `tools/sand/quick.sh`（见 `PLAN.md`） |

@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""统一的广告退出流程。
+
+以广告页自身特征（「立即返回」文案是否消失）驱动退出，不依赖各游戏的
+「是否在对局」判据；游戏判据只作为退出后的一次可选事后校验。
+"""
+import time
+
+from common.adb import dump_ui, find_text_node, key_back, tap
+
+# 取各工具文案的并集
+RETURN_TEXTS = ("点击立即返回", "立即返回", "返回游戏")
+SECURITY_TEXTS = ("安全验证", "京东验证")
+
+
+def has_security(serial, texts=SECURITY_TEXTS):
+    return find_text_node(dump_ui(serial), texts) is not None
+
+
+def has_webview(root):
+    if root is None:
+        return False
+    return any("WebView" in (n.get("class") or "") for n in root.iter("node"))
+
+
+def is_ad_page(serial, *, return_texts=RETURN_TEXTS):
+    """判断是否在广告/落地页：返回文案优先，其次 WebView 控件。"""
+    root = dump_ui(serial)
+    if root is None:
+        return False
+    return find_text_node(root, return_texts) is not None or has_webview(root)
+
+
+def exit_ad(serial, *, ad_wait=0.0, ad_timeout=30.0,
+            return_texts=RETURN_TEXTS, security_texts=SECURITY_TEXTS,
+            max_clicks=2, is_in_game=None, grab_fn=None):
+    """退出广告页。
+
+    返回 True 表示文案已消失且（如提供校验）确认回到游戏；
+    返回 False 表示校验后仍未回到游戏，调用方应停止工具。
+    """
+    if ad_wait > 0:
+        time.sleep(ad_wait)
+
+    deadline = time.time() + max(0, ad_timeout - ad_wait)
+    clicks = 0
+    exited = False
+    while time.time() < deadline:
+        root = dump_ui(serial)
+        if root is None:  # 控件树读取失败要重试，不能等同于「找不到」
+            time.sleep(1)
+            continue
+        hit = find_text_node(root, return_texts)
+        if hit:
+            if clicks < max_clicks:
+                pos, _ = hit
+                tap(pos[0], pos[1], serial, touch=True)
+                clicks += 1
+                time.sleep(1.5)
+            else:
+                # 点到上限仍在广告页，交给返回键兜底
+                break
+            continue
+        if has_webview(root):
+            # 无返回文案的 WebView 落地页：按返回键后复查
+            print("广告落地页无返回文案，按返回键", flush=True)
+            key_back(serial)
+            time.sleep(1.5)
+            continue
+        # 「立即返回」文案消失 → 广告侧判定已退出
+        exited = True
+        break
+
+    if not exited:
+        if has_security(serial, security_texts):
+            print("安全验证界面，不按返回键", flush=True)
+        else:
+            print("广告退出：文案未消失或等待超时，按返回键兜底", flush=True)
+            key_back(serial)
+            time.sleep(1)
+
+    # 游戏判据只做事后校验，不参与退出流程
+    if is_in_game is not None and grab_fn is not None:
+        img = grab_fn(serial)
+        if img is None or not is_in_game(img):
+            print("广告返回后未在游戏界面，再按一次返回键", flush=True)
+            key_back(serial)
+            time.sleep(1)
+            img = grab_fn(serial)
+            if img is None or not is_in_game(img):
+                print("广告返回后仍未回到游戏界面", flush=True)
+                return False
+    return True

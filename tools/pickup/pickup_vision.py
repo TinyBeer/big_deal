@@ -170,6 +170,35 @@ def tilt_info(arrows):
             "dirs": sorted({a["dir"] for a in tilted})}
 
 
+# 旋转圆盘中心在 1080x2400 基准图中的比例坐标
+ROTARY_CX, ROTARY_CY, ROTARY_HALF = 0.495, 0.533, 70
+
+
+def detect_rotary(img, cfg=None, threshold=0.18):
+    """旋转不变的旋转圆盘检测。
+
+    圆盘持续旋转，中心白色三箭头圆环的朝向会变，固定朝向的模板匹配不可靠。
+    改为统计固定半径环带的白色像素占比：箭头只落在 18~38 环带，内圈和外圈
+    几乎没有，与旋转角度无关。常规关卡中心没有这个环，环带占比很低。
+    """
+    h, w = img.shape[:2]
+    cx, cy = int(ROTARY_CX*w), int(ROTARY_CY*h)
+    if (cx < ROTARY_HALF or cy < ROTARY_HALF or
+            cx+ROTARY_HALF > w or cy+ROTARY_HALF > h):
+        return False
+    patch = img[cy-ROTARY_HALF:cy+ROTARY_HALF,
+                cx-ROTARY_HALF:cx+ROTARY_HALF]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    white = (hsv[:, :, 2] > 225) & (hsv[:, :, 1] < 55)
+    yy, xx = np.mgrid[-ROTARY_HALF:ROTARY_HALF,
+                      -ROTARY_HALF:ROTARY_HALF]
+    rad = np.sqrt(xx.astype(np.float64)**2 + yy.astype(np.float64)**2)
+    inner = float(white[rad < 18].mean())
+    ring = float(white[(rad >= 18) & (rad < 38)].mean())
+    outer = float(white[(rad >= 38) & (rad < 55)].mean())
+    return bool(ring > threshold and inner < 0.16 and outer < 0.18)
+
+
 # ---------- 粘连车切分（箭头种子 + 分水岭） ----------
 SPLIT_CAR_AREA, SPLIT_MIN_AREA = 24000.0, 900
 

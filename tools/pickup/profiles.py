@@ -118,6 +118,7 @@ RING = {
     "confirm": "use_button.png",
     "target_mode": "dock",     # 统一策略：只看接驳区颜色，不判断队首乘客
     "tilt_stop": False,        # 倾斜关继续自动处理
+    "rotary_stop": False,      # 环形岛无旋转圆盘关卡
     "batch": True,             # 一次点一批不重色车
     "slot_confirm": 2,
     "car_mode": "seeds",       # 箭头种子切分：密集关卡车漆会粘连
@@ -147,6 +148,7 @@ PARKING = {
     "confirm": None,
     "target_mode": "dock",     # 统一策略：只看接驳区颜色，不判断队首乘客
     "tilt_stop": True,         # 倾斜关默认解锁后停手
+    "rotary_stop": True,       # 旋转圆盘关卡立即停手（常规斜车不在停手范围）
     "batch": False,            # 单车决策（batch-size 默认 1，可改）
     "slot_confirm": 1,
     "car_mode": "by_color",    # 逐颜色连通域：车不粘连，按色切块最稳

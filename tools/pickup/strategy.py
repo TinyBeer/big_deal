@@ -44,7 +44,10 @@ def ring_options(ap):
 def parking_options(ap):
     ap.add_argument("--max-unlock", type=int, default=6)
     ap.add_argument("--unlock-threshold", type=float, default=0.72)
-    ap.add_argument("--allow-tilted", action="store_true")
+    ap.add_argument("--allow-rotary", action="store_true",
+                    help="遇到旋转圆盘关卡不停止（默认立即停止）")
+    ap.add_argument("--allow-tilted", action="store_true",
+                    help="兼容旧参数，作用同 --allow-rotary")
     ap.add_argument("--slot-confirm", type=int, default=1)
 
 

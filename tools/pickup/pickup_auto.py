@@ -14,8 +14,9 @@ import pickup_vision as pv  # noqa: E402
 import profiles as pf  # noqa: E402
 import strategy as st  # noqa: E402
 import game_detect  # noqa: E402
-from common.adb import dump_ui, find_text_node, key_back, tap  # noqa: E402
+from common.adb import dump_ui, find_text_node, tap  # noqa: E402
 from common.screen import grab  # noqa: E402
+from common.ad_flow import exit_ad, is_ad_page  # noqa: E402
 from common.notify import add_notify_args, send_notify  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -48,31 +49,15 @@ def wait_for_user(serial, timeout, cfg):
 
 
 def watch_ad_return(serial, wait, timeout, cfg):
-    time.sleep(wait)
-    start = time.time()
-    while time.time()-start < max(0, timeout-wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(pos[0], pos[1], serial, touch=True)
-            time.sleep(1.5)
-        img = grab(serial)
-        if img is not None and float(img.mean()) > 25:
-            if cfg.get("game_mark"):
-                if pv.is_game(img, cfg):
-                    return True
-            else:
-                res = pv.analyze(img, cfg)
-                if res["cars"]:
-                    return True
-        time.sleep(1)
-    img = grab(serial)
-    if img is not None and cfg.get("game_mark") and pv.is_game(img, cfg):
-        return True
-    if has_security(serial):
-        return False
-    key_back(serial)
-    return False
+    def in_game(img):
+        if img is None:
+            return False
+        if cfg.get("game_mark"):
+            return pv.is_game(img, cfg)
+        return bool(pv.analyze(img, cfg)["cars"])
+
+    return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
+                   is_in_game=in_game, grab_fn=grab)
 
 
 def dismiss_popup(serial):
@@ -129,7 +114,9 @@ def unlock_all_docks(serial, args, cfg):
         if confirm:
             tap(confirm[0], confirm[1], serial, touch=True)
             time.sleep(1.2)
-        watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg)
+        if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
+            print("广告返回后未回到游戏界面，停止解锁", flush=True)
+            break
         unlocked += 1
         time.sleep(args.settle)
     return unlocked
@@ -153,18 +140,17 @@ def auto_run(args):
     if not args.no_unlock:
         unlocked = unlock_all_docks(serial, args, cfg)
         time.sleep(args.settle)
-    if cfg["tilt_stop"] and not getattr(args, "allow_tilted", False):
-        res = None
+    allow_rotary = (getattr(args, "allow_rotary", False) or
+                    getattr(args, "allow_tilted", False))
+    if cfg.get("rotary_stop") and not allow_rotary:
         for _ in range(3):
             img = wait_stable(serial, 0.2, 0.8)
             if img is None or float(img.mean()) < 15:
                 continue
-            res = pv.analyze(img, cfg)
-            if res["cars"]:
-                break
-        if res and res.get("tilt", {}).get("tilted"):
-            stop_reason = "检测到倾斜关卡，停止自动接客"
-            print(stop_reason, flush=True)
+            if pv.detect_rotary(img, cfg):
+                stop_reason = "检测到旋转圆盘关卡，停止自动接客"
+                print(stop_reason, flush=True)
+            break
     recent, failed = [], []
     no_effect = low_streak = ui_counter = 0
     while (not stop_reason and clicks < args.max_clicks
@@ -175,8 +161,10 @@ def auto_run(args):
                 if not wait_for_user(serial, args.security_timeout, cfg):
                     break
                 continue
-            if find_text_node(dump_ui(serial), RETURN_TEXTS):
-                watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg)
+            if is_ad_page(serial):
+                if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
+                    stop_reason = "广告返回后未回到游戏界面"
+                    print(stop_reason, flush=True)
                 continue
             time.sleep(1)
             continue
@@ -198,8 +186,10 @@ def auto_run(args):
                 if not wait_for_user(serial, args.security_timeout, cfg):
                     break
                 continue
-            if find_text_node(dump_ui(serial), RETURN_TEXTS):
-                watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg)
+            if is_ad_page(serial):
+                if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
+                    stop_reason = "广告返回后未回到游戏界面"
+                    print(stop_reason, flush=True)
                 continue
             if dismiss_popup(serial):
                 continue
