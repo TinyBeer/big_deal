@@ -221,9 +221,23 @@ def _width_at(mask, xs, ys, x, y, dx, dy, radius):
 
 
 def _is_arrow(profile, step):
-    """箭头尖端线宽由窄渐宽，尖端之后恢复普通线宽；普通端点始终等宽。"""
-    return (profile[2] - profile[0] >= 3
-            and profile[5] <= max(10, int(round(step * 0.4))))
+    """箭头尖端线宽由窄渐宽，尖端之后恢复普通线宽；普通端点始终等宽。
+
+    真实箭头的三角形可能比半个步长还宽（profile 尾部达到 20+ 像素），
+    不能再用「尾部必须很窄」否决它；只要由窄单调渐宽、且尖端确实比普通
+    线宽（13px 左右）更窄，就认定为箭头。
+    """
+    base = max(10, int(round(step * 0.4)))
+    # 箭头尖端一定是「最窄」的一端（profile[0] 从 0/小值开始，向内单调变宽）。
+    # 真箭头如 [0,8,13,18,23,23] / [6,11,16,21,26,13]。
+    # 绝不能把「端点处就很宽、向内反而变窄」当成箭头——那是折线转折处
+    # 的横向笔画被采样进垂直投影所致（如 [28,28,13,13,13,13]），会把
+    # └→ 这类折线的转折误判成朝下的箭头，点下去就扣血。
+    if profile[0] <= base and profile[2] - profile[0] >= 3:
+        return True
+    return (profile[0] <= 0.35 * max(profile)
+            and profile[-1] - profile[0] >= 6
+            and all(b >= a - 1 for a, b in zip(profile, profile[1:])))
 
 
 def _ordered_path(tip, adj):
@@ -454,9 +468,15 @@ def analyze(img, steps=0, grid=None, timings=None):
     occupied = set()
     for line in lines:
         occupied |= line["node_set"]
-    free_ids = [line["id"] for line in lines
-                if is_free(line, occupied, ny, nx)
-                and ray_clear_pixels(mask, line, xs, ys, step)]
+    free_ids = []
+    block_stats = {"网格遮挡": 0, "像素遮挡": 0}
+    for line in lines:
+        if not is_free(line, occupied, ny, nx):
+            block_stats["网格遮挡"] += 1
+        elif not ray_clear_pixels(mask, line, xs, ys, step):
+            block_stats["像素遮挡"] += 1
+        else:
+            free_ids.append(line["id"])
     mark("射线", t0)
 
     t0 = time.perf_counter()
@@ -472,6 +492,7 @@ def analyze(img, steps=0, grid=None, timings=None):
         "xs": xs, "ys": ys, "step": step,
         "lines": lines,
         "free_ids": free_ids,
+        "block_stats": block_stats,
         "plan": plan,
     }
 

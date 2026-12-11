@@ -23,20 +23,24 @@ from common.screen import grab  # noqa: E402
 TOOL_NAME = "线条解放"
 
 
-def grab_stable(serial, min_wait=0.20, max_wait=1.2, interval=0.10):
-    """每轮识别前等画面稳定，避免线条飞行途中被识别成空位。"""
+def grab_stable(serial, min_wait=0.20, max_wait=3.0, interval=0.10):
+    """每轮识别前等画面稳定，避免线条飞行途中被识别成空位。
+
+    返回 (img, stable)：stable=False 表示等到超时画面仍在变化（动画未落定），
+    调用方据此决定继续重试，而不是拿动画中间帧当成关卡已清空。
+    """
     time.sleep(min_wait)
     prev, img, start = None, None, time.time()
     while time.time() - start < max_wait:
         img = grab(serial)
         if img is None:
-            return None
+            return None, False
         small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (270, 600))
         if prev is not None and np.mean(cv2.absdiff(small, prev)) / 255.0 < 0.008:
-            return img
+            return img, True
         prev = small
         time.sleep(interval)
-    return img
+    return img, False
 
 
 def _finish(args, message, done):
@@ -93,9 +97,14 @@ def auto_run(args):
         # 每轮都做一次完整识别；识别时顺便检查复活页和爱心
         img = items = info = None
         t_grab = t_revive = t_hearts = t_analyze = t_retry = 0.0
-        for attempt in range(2):
+        stable_empty = 0
+        for attempt in range(3):
             t0 = time.perf_counter()
-            img = cv2.imread(args.image) if args.image else grab_stable(args.device)
+            if args.image:
+                img = cv2.imread(args.image)
+                stable = True
+            else:
+                img, stable = grab_stable(args.device)
             t_grab += time.perf_counter() - t0
             parts["抓图"] = t_grab
             if img is None:
@@ -129,7 +138,7 @@ def auto_run(args):
                 if locked_grid is not None:
                     locked_grid = None
                     continue
-                if attempt:
+                if attempt >= 2:
                     return finish("画面无棋盘网格，停手（可能已通关）", done,
                                   "轮%d 无网格" % round_no)
                 t0 = time.perf_counter()
@@ -144,14 +153,43 @@ def auto_run(args):
             if locked_grid is None:
                 locked_grid = (info["xs"], info["ys"], info["step"])
             items = lv.free_lines(info)
-            if items or attempt:
+            if items:
                 break
+            if info["lines"]:
+                # 棋盘还有线条但都不可点：可能是动画未落定，也可能是首轮网格
+                # 已错位导致采样偏移。重试时放开网格重新检测，避免一直用旧网格。
+                locked_grid = None
+                stable_empty = 0
+                wait = 0.5
+            else:
+                # 一条线都没识别到：可能是首轮锁定的网格错位，放开网格重新检测；
+                # 只有连续两次在画面稳定时确认无线条，才判定真的清空。
+                locked_grid = None
+                if stable:
+                    stable_empty += 1
+                    if stable_empty >= 2:
+                        break
+                else:
+                    stable_empty = 0
+                wait = 0.4
             t0 = time.perf_counter()
-            time.sleep(0.3)  # 动画未落定时重抓一次，避免误判为清空
+            time.sleep(wait)
             t_retry += time.perf_counter() - t0
             parts["重试等待"] = t_retry
 
         if not items:
+            stats = (info or {}).get("block_stats", {})
+            print("[诊断] 退出时识别线条=%s 网格遮挡=%s 像素遮挡=%s 画面稳定=%s" %
+                  (len(info["lines"]) if info else "?",
+                   stats.get("网格遮挡", "?"), stats.get("像素遮挡", "?"), stable),
+                  flush=True)
+            if args.output:
+                try:
+                    cv2.imwrite(os.path.join(
+                        os.path.dirname(os.path.abspath(args.output)),
+                        "lines_last.png"), img)
+                except cv2.error:
+                    pass
             return finish("已无可点击线条，完成（共点击 %d 条）" % done, done,
                           "轮%d 完成" % round_no)
 
