@@ -38,6 +38,8 @@ BROWN_BOX_MAX_VAL = 110
 GRAY_SAT_MAX = 60
 GRAY_VAL_RANGE = (100, 190)
 GRAY_DARK_MIN = 0.30
+SLOT_FILLED_SAT = 60
+SLOT_FILLED_DARK = 0.45
 
 COLOR_BINS = (
     (7, "red"), (15, "orange"), (36, "yellow"), (80, "green"),
@@ -91,16 +93,9 @@ def detect_screws(img):
     if not raw:
         return []
 
-    circles = []
-    for x, y, r in raw:
-        if any(abs(int(x) - a) < 18 * s and abs(int(y) - b) < 18 * s
-               for a, b, _ in circles):
-            continue
-        circles.append((int(x), int(y), int(r)))
-
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     screws = []
-    for x, y, r in circles:
+    for x, y, r in raw:
         x, y, r = int(x), int(y + y0), int(r)
         pad = r + 4
         if x - pad < 0 or y - pad < 0 or x + pad >= w or y + pad >= h:
@@ -131,6 +126,11 @@ def detect_screws(img):
         else:
             hue = int(round(float(np.median(vivid[:, 0]))))
             color = _color_name(hue, val)
+        # 同一颗螺丝会在两段半径里重复检出，先去重会先保留板边伪圆，
+        # 伪圆随后被质量过滤丢掉，真正干净的圆反而被误当作重复项跳过。
+        if any(abs(x - prev["x"]) < 18 * s and abs(y - prev["y"]) < 18 * s
+               for prev in screws):
+            continue
         screws.append({
             "x": x, "y": y, "r": r,
             "color": color, "color_zh": COLOR_ZH[color], "hue": hue,
@@ -140,6 +140,51 @@ def detect_screws(img):
     for i, screw in enumerate(screws, 1):
         screw["id"] = i
     return screws
+
+
+def detect_box_slots(img, box):
+    """统计箱子面板内的槽位：返回 (capacity, filled, empty)。
+
+    面板里每个槽位都是一个圆：空槽为纯灰圆点（低饱和、无十字），
+    已放入的螺丝则是高饱和彩色圆或带暗色十字的灰/棕圆。
+    """
+    h, w = img.shape[:2]
+    s = _scale(img)
+    x, y, bw, bh = box["x"], box["y"], box["w"], box["h"]
+    bh = min(bh, int(bw * 1.18))
+    px0, py0 = x + int(bw * 0.08), y + int(bh * 0.08)
+    px1, py1 = x + int(bw * 0.92), y + int(bh * 0.72)
+    if px1 <= px0 or py1 <= py0 or py1 > h or px1 > w:
+        return 0, 0, 0
+    patch = img[py0:py1, px0:px1]
+    gray = cv2.medianBlur(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), 5)
+    circles = cv2.HoughCircles(
+        gray, cv2.HOUGH_GRADIENT, dp=1, minDist=28 * s,
+        param1=100, param2=16,
+        minRadius=max(8, int(round(15 * s))), maxRadius=int(round(36 * s)))
+    capacity = filled = 0
+    if circles is not None:
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        for c in np.round(circles[0]).astype(int):
+            cx, cy, r = int(c[0]), int(c[1]), int(c[2])
+            gx, gy = px0 + cx, py0 + cy
+            pad = r + 2
+            if gx - pad < 0 or gy - pad < 0 or gx + pad >= w or gy + pad >= h:
+                continue
+            sub = hsv[gy - pad:gy + pad + 1, gx - pad:gx + pad + 1]
+            yy, xx = np.mgrid[-pad:pad + 1, -pad:pad + 1]
+            rr = np.sqrt(xx ** 2 + yy ** 2)
+            inner = sub[rr <= r - 2]
+            if inner.size == 0:
+                continue
+            sat = float(np.median(inner[:, 1]))
+            val = float(np.median(inner[:, 2]))
+            core = sub[rr <= r * 0.45]
+            dark = float((core[:, 2] < val - 35).mean())
+            capacity += 1
+            if sat >= SLOT_FILLED_SAT or dark >= SLOT_FILLED_DARK:
+                filled += 1
+    return capacity, filled, capacity - filled
 
 
 def detect_boxes(img):
@@ -166,8 +211,10 @@ def detect_boxes(img):
                 continue
             if not (120 * s < bw < 300 * s and 140 * s < bh < 330 * s):
                 continue
-            # 取箱身底部色块：顶部/中部常被白色内面板占据，会把橙色箱误判成棕色
-            body = hsv[y + int(bh * 0.82):y + bh - 10,
+            # 取箱身底部色块：顶部/中部常被白色内面板占据，会把橙色箱误判成棕色。
+            # 连通域偶尔把箱子下方的图标并进来使 bh 虚高，按宽度推算高度兜底。
+            box_h = min(bh, int(bw * 1.18))
+            body = hsv[y + int(box_h * 0.76):y + box_h - 8,
                        x + int(bw * 0.25):x + int(bw * 0.75)]
             if body.size == 0:
                 continue
@@ -183,11 +230,14 @@ def detect_boxes(img):
                 # 只有很暗的棕箱(V约80)才判棕色
                 box_val = val if val < BROWN_BOX_MAX_VAL else 255
                 color = "green" if locked else _color_name(hue, box_val)
-            boxes.append({
+            box = {
                 "x": x, "y": y + y0, "w": bw, "h": bh,
                 "color": color, "color_zh": COLOR_ZH[color],
                 "locked": locked,
-            })
+            }
+            capacity, filled, empty = detect_box_slots(img, box)
+            box.update(capacity=capacity, filled=filled, empty=empty)
+            boxes.append(box)
     # 灰色内面板会被灰箱检测当成独立箱子：丢掉被更大箱子包住的框
     unique = []
     for b in boxes:

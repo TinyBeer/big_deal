@@ -37,6 +37,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 from common.adb import find_text
 from common.adb import tap as adb_tap
+from common.ad_flow import exit_ad, is_ad_page
 from common.notify import add_notify_args, send_notify, notify_phone  # noqa: E402
 from common.screen import grab as adb_grab
 
@@ -544,12 +545,6 @@ def pick_unlock(small, targets, excluded, scale, img, top_boards=None):
     return pick_by_board(pool, small, excluded, scale, img)
 
 
-def find_return_button(serial):
-    """从控件树里找「点击立即返回」，返回中心坐标。"""
-    found = find_text(serial, ("立即返回",))
-    return found[0] if found else None
-
-
 def has_security_check(serial):
     """京东验证等安全验证页：命中后应暂停，等用户自己操作。"""
     return find_text(serial, ("安全验证", "京东验证")) is not None
@@ -572,20 +567,15 @@ def wait_for_user(serial, timeout):
 
 
 def watch_ad_return(serial, wait, timeout):
-    """等广告播完，点「点击立即返回」回到游戏。"""
-    time.sleep(wait)
-    start = time.time()
-    while time.time() - start < max(0, timeout - wait):
-        pos = find_return_button(serial)
-        if pos:
-            tap(pos[0], pos[1], serial)
-            time.sleep(1.5)
-        after = grab(serial)
-        big, small, _ = analyze(after)
-        if not has_modal(after) and (big or small):
-            return True
-        time.sleep(1)
-    return False
+    """等广告播完并回到对局，复用统一广告退出流程。"""
+    def in_game(img):
+        if img is None:
+            return False
+        big, small, _ = analyze(img)
+        return bool(big or small)
+
+    return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
+                   is_in_game=in_game, grab_fn=grab)
 
 
 def revive_by_ad(serial, x_ratio, y_ratio, wait, timeout):
@@ -608,6 +598,14 @@ def auto_run(args):
     started = time.time()
 
     while clicks < args.max_clicks and time.time() - started < args.max_seconds:
+        if is_ad_page(serial):
+            print("广告页：等待返回 ...", flush=True)
+            ok = watch_ad_return(serial, args.revive_wait, args.revive_timeout)
+            if not ok:
+                print("广告返回后未回到游戏界面，停止", flush=True)
+                break
+            time.sleep(args.revive_settle)
+            continue
         img = grab(serial)
         if detect_revive_dialog(img, args.revive_threshold):
             print("stop: 检测到复活页面，立即停止（保留现场）", flush=True)

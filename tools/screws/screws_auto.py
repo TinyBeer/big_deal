@@ -50,26 +50,35 @@ def check_stop_popup(serial=None, img=None, ui_check=True):
     return None
 
 
-def in_game(img):
-    """画面里有箱子且不太暗即认为在对局。"""
+def in_game(img, serial=None):
+    """是否在对局：有正常尺寸的箱子、画面不太暗，且没有广告返回控件。
+
+    广告页很亮，商品卡片会被 detect_boxes 误检成箱子，只看「有箱子+亮」
+    会把广告页当成对局，导致 return_to_game 提前返回、解锁误判成功。
+    """
     if img is None:
         return False
-    boxes = sv.detect_boxes(img)
+    if serial is not None and find_text_node(dump_ui(serial), RETURN_TEXTS):
+        return False
+    s = img.shape[1] / 1080.0
+    # 对局箱子高约 240~280px（基准宽 1080），广告商品卡片约 150px
+    solid = [b for b in sv.detect_boxes(img) if b["h"] >= 200 * s]
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    return len(boxes) > 0 and float(hsv[:, :, 2].mean()) > 150
+    return bool(solid) and float(hsv[:, :, 2].mean()) > 150
 
 
 def return_to_game(serial, args, quick_back=False):
     """等广告结束并回到对局。
 
-    quick_back=True 用于「挂机久无操作自动跳广告」：直接按返回键，不等倒计时。
-    解锁广告先等 ad_wait，然后点一次返回文案；没回游戏再用返回键兜底。
+    quick_back=True 用于「挂机久无操作自动跳广告」：不等倒计时，直接找返回控件。
+    解锁广告先等 ad_wait；随后反复找返回文案（浮标可能晚出现，或要点多次），
+    没回游戏再用返回键兜底。
     """
     deadline = time.time() + args.ad_timeout
     if not quick_back:
         time.sleep(max(0.0, args.ad_wait))
     backs = 0
-    text_tried = False
+    text_attempts = 0
     grab_fails = 0
     while time.time() < deadline:
         img = grab(serial)
@@ -81,17 +90,17 @@ def return_to_game(serial, args, quick_back=False):
             time.sleep(1.0)
             continue
         grab_fails = 0
-        if in_game(img):
+        if in_game(img, serial):
             return True
-        if not quick_back and not text_tried:
-            hit = find_text_node(dump_ui(serial), RETURN_TEXTS)
-            if hit:
-                tap(hit[0][0], hit[0][1], serial, touch=True)
-                print("  点返回控件 (%d,%d)" % hit[0], flush=True)
-                text_tried = True
-                time.sleep(2.0)
-                continue
-            text_tried = True
+        # 返回文案浮标出现时机不定，且点一次可能不够（挽留页），每轮都再找
+        hit = find_text_node(dump_ui(serial), RETURN_TEXTS)
+        if hit and text_attempts < args.max_back + 2:
+            tap(hit[0][0], hit[0][1], serial, touch=True)
+            text_attempts += 1
+            print("  点返回控件 (%d,%d) %d/%d" % (
+                hit[0][0], hit[0][1], text_attempts, args.max_back + 2), flush=True)
+            time.sleep(1.5)
+            continue
         if backs < args.max_back:
             key_back(serial)
             backs += 1
@@ -120,7 +129,7 @@ def wait_after_click(serial, args, before):
                 return False, False
             time.sleep(0.7)
             continue
-        if in_game(img):
+        if in_game(img, serial):
             after = len(locked_boxes(img))
             if after < before:
                 return True, False
@@ -147,11 +156,11 @@ def wait_stable(serial, args):
     return img if img is not None else grab(serial)
 
 
-def pick_screw_batch(candidates, excluded, scale, limit):
-    """每批每种颜色最多取一颗，批次内不出现重复颜色。
+def pick_screw_batch(candidates, excluded, scale, limit, color_limits=None):
+    """每批按颜色取螺丝，单色上限由该颜色箱子空位数决定（默认 1）。
 
-    颜色按候选数量降序排列，组内按从上到下、从左到右取第一颗；
-    避开近期点过的位置。
+    颜色按候选数量降序排列，组内按从上到下、从左到右取；
+    避开近期点过的位置。空位数为 0 的颜色不点，避免多点的螺丝占满暂存孔位。
     """
     pool = [
         s for s in candidates
@@ -166,12 +175,14 @@ def pick_screw_batch(candidates, excluded, scale, limit):
     for members in groups.values():
         members.sort(key=lambda s: (s["y"], s["x"]))
     colors = sorted(groups, key=lambda c: (-len(groups[c]), c))
+    limits = color_limits or {}
     ordered = []
     for color in colors:
-        ordered.append(groups[color][0])
+        cap = max(0, int(limits.get(color, 1)))
+        ordered.extend(groups[color][:cap])
         if limit > 0 and len(ordered) >= limit:
             break
-    return ordered
+    return ordered[:limit] if limit > 0 else ordered
 
 
 def unlock_round(serial, args, target, before):
@@ -226,8 +237,8 @@ def auto_run(args, initial=None):
         )
         print("boxes: %s" % (box_desc or "未识别到"), flush=True)
 
-        if not in_game(img):
-            print("不在对局（挂机跳广告/加载页），直接返回 ...", flush=True)
+        if not in_game(img, serial):
+            print("不在对局（广告/加载页），返回 ...", flush=True)
             if not return_to_game(serial, args, quick_back=True):
                 stop_reason = "无法回到对局"
                 break
@@ -275,12 +286,17 @@ def auto_run(args, initial=None):
                 continue
 
         # 收集：目标色来自已解锁箱；释放：没有目标色螺丝时点一颗未遮挡螺丝
+        unlocked_boxes = [b for b in res["boxes"] if not b["locked"]]
         targets = set(args.targets) if args.targets else {
-            b["color"] for b in res["boxes"] if not b["locked"]
+            b["color"] for b in unlocked_boxes
+        }
+        # 每种颜色本批上限 = 该颜色箱子的空位数；没有对应箱子时按 1 颗保守处理
+        color_limits = {
+            b["color"]: b.get("empty", 1) for b in unlocked_boxes
         }
         collect = [s for s in res["screws"] if s["color"] in targets]
         mode = "collect"
-        batch = pick_screw_batch(collect, excluded, scale, args.batch_size)
+        batch = pick_screw_batch(collect, excluded, scale, args.batch_size, color_limits)
         if not batch:
             if releases >= args.max_release:
                 stop_reason = "已释放 %d 次挡板，仍未收集到螺丝" % releases
@@ -300,9 +316,11 @@ def auto_run(args, initial=None):
 
         if args.dry_run:
             first = batch[0]
-            print("[dry] %s: 目标色=%s 候选=%d 本批颜色=%s 首颗=%s(%d,%d)" % (
-                mode, ",".join(sorted(targets)) or "无", len(collect),
-                ",".join(s["color"] for s in batch[:5]),
+            print("[dry] %s: 目标色=%s 空位=%s 候选=%d 本批=%d 颜色=%s 首颗=%s(%d,%d)" % (
+                mode, ",".join(sorted(targets)) or "无",
+                ",".join("%s:%d" % (c, color_limits.get(c, 1)) for c in sorted(targets)) or "无",
+                len(collect), len(batch),
+                ",".join(s["color"] for s in batch[:8]),
                 first["color"], first["x"], first["y"]), flush=True)
             break
 
@@ -351,8 +369,8 @@ def main():
     ap.add_argument("--max-clicks", type=int, default=200, help="本轮最多点击几颗螺丝")
     ap.add_argument("--max-release", type=int, default=20, help="最多尝试几次释放挡板")
     ap.add_argument("--max-seconds", type=float, default=600)
-    ap.add_argument("--batch-size", type=int, default=4,
-                    help="收集时一次识别最多点几颗（默认 4，与盒子数一致；0=不限）")
+    ap.add_argument("--batch-size", type=int, default=0,
+                    help="收集时一次识别的总上限（默认 0=不限，只按各色箱子空位数；大于 0 时再额外封顶）")
     ap.add_argument("--batch-gap", type=float, default=0.15, help="批内点击间隔（默认 0.15s）")
     ap.add_argument("--wait", type=float, default=0.35, help="点击后最短等待")
     ap.add_argument("--max-wait", type=float, default=1.8, help="点击后最长等待")
