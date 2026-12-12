@@ -193,7 +193,7 @@ DOCK = {
     "rotary_stop": False,
     "batch": True,
     "slot_confirm": 2,
-    "car_mode": "by_color",
+    "car_mode": "seeds",       # 统一箭头种子切分：dock 实测召回 99%（by_color 仅 75%）
     "shape_match": False,  # dock 无可用的车形模板，带锁车靠点击无响应屏蔽
     "color_ranges": {
         "red": ((0, 10), (174, 179)),

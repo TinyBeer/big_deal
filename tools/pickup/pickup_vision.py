@@ -6,6 +6,7 @@
 可开出判定沿箭头方向做分层射线扫描。
 """
 import cv2
+import math
 import numpy as np
 
 import profiles as pf
@@ -141,6 +142,49 @@ def detect_arrows(img, hsv, cfg, margin=25):
     for i in range(1, n):
         x, y, w, h, area = stats[i]
         if not (200 < area < 2500 and 15 < w < 110 and 10 < h < 110):
+            # 背景同色车（淡紫灰等）：白箭头与车体高光连成大块，箭头无法单独
+            # 提取。块本身长条形符合车比例且为浅色时，作为 ghost 箭头锚点。
+            gx, gy = w / sx, h / sy
+            if (2500 <= area < 5000 and
+                    ((40 <= gx <= 90 and 100 <= gy <= 180) or
+                     (100 <= gx <= 180 and 40 <= gy <= 90))):
+                px = hsv[y0:y1, x0:x1][y:y+h, x:x+w].reshape(-1, 3)
+                if np.median(px[:, 1]) < 70 and np.median(px[:, 2]) > 220:
+                    cx, cy = cents[i]
+                    # 块中部才是箭头，端部是车体高光：用更严白阈值(s<45)在块内
+                    # 提取箭头形状，箭头从尖到底宽度递增，窄端即车头方向
+                    seg = hsv[y0:y1, x0:x1][y:y+h, x:x+w]
+                    strict = ((seg[:, :, 2] > 235) & (seg[:, :, 1] < 45)
+                              ).astype(np.uint8)
+                    ns, ls, ss, _ = cv2.connectedComponentsWithStats(strict)
+                    head_neg = True   # 默认 up/left
+                    # 选箭头状 comp：面积 200-1200、边长适中（车体高光主块更长）
+                    cand = [k for k in range(1, ns)
+                            if 200 <= ss[k, 4] <= 1200 and
+                            12 <= ss[k, 2] <= 70 and 25 <= ss[k, 3] <= 90]
+                    if cand:
+                        k = max(cand, key=lambda k: ss[k, 4])
+                        kx, ky, kw, kh = ss[k, 0], ss[k, 1], ss[k, 2], ss[k, 3]
+                        wm = ls[ky:ky+kh, kx:kx+kw] == k
+                        if kh >= kw:
+                            head_neg = wm[:3, :].sum(axis=1).mean() < \
+                                wm[-3:, :].sum(axis=1).mean()
+                        else:
+                            head_neg = wm[:, :3].sum(axis=0).mean() < \
+                                wm[:, -3:].sum(axis=0).mean()
+                    if gy > gx:
+                        ux, uy = (0, -1) if head_neg else (0, 1)
+                        name = "up" if head_neg else "down"
+                        la = 90.0
+                    else:
+                        ux, uy = (-1, 0) if head_neg else (1, 0)
+                        name = "left" if head_neg else "right"
+                        la = 0.0
+                    arrows.append({"x": float(cx)+x0, "y": float(cy)+y0,
+                                   "dir": name,
+                                   "vec": (ux, uy), "axis": la,
+                                   "w": int(w), "h": int(h), "bg": 1.0,
+                                   "paint": None, "ghost": True})
             continue
         cx, cy = cents[i]
         if (cx < mx or cx > (x1-x0)-mx or cy < my or cy > (y1-y0)-my):
@@ -463,6 +507,178 @@ def _pair_score(car, a, pad=18):
     return (strict, color_bad, round(a.get("bg", 0.0), 2), d)
 
 
+# ---------- 箭头锚点补车（by_color 漏检） ----------
+# 思路：先检测箭头 → 箭头处 paint 给出最近色块的颜色 → 用该色块范围定尺寸；
+# 色块粘连超出单车模型时，回落标准车尺寸并以箭头为中心。
+ORPHAN_MAX_SIDE = 205.0   # 单车最大边（1080x2400 基准）
+ORPHAN_MIN_SIDE = 46.0    # 单车最小边
+ORPHAN_GAP = 70.0         # 与最近同色车中心的最小距离
+ORPHAN_MODEL = {"up": (78, 150), "down": (78, 150),
+                "left": (150, 78), "right": (150, 78)}
+
+
+def _paint_mask(hsv, spans):
+    hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    m = np.zeros(hue.shape, np.uint8)
+    for lo, hi in spans:
+        if lo < hi:
+            m |= ((hue >= lo) & (hue <= hi) & (sat > 85) & (val > 85))
+        else:
+            m |= (((hue >= lo) | (hue <= hi)) & (sat > 85) & (val > 85))
+    return m
+
+
+def _cars_from_orphan_arrows(img, hsv, arrows, cars, cfg):
+    """箭头锚点补漏检车。
+
+    触发条件严格：paint 明确、箭头不在任何已有车框内、且新框与已有车框
+    重叠不过半（防颜色混淆重复）、同色车中心都远离。
+    尺寸优先取箭头所在同色色块的包围盒；色块粘连或异常时回落标准模型。
+    """
+    if not arrows:
+        return []
+    scale = (img.shape[1] / 1080.0 + img.shape[0] / 2400.0) / 2.0
+    bx0, by0, bx1, by1 = box_px(img.shape, cfg["board"])
+    masks = {}
+    out = []
+
+    def overlap_frac(b1, b2):
+        ix = min(b1[0]+b1[2], b2[0]+b2[2]) - max(b1[0], b2[0])
+        iy = min(b1[1]+b1[3], b2[1]+b2[3]) - max(b1[1], b2[1])
+        if ix <= 0 or iy <= 0:
+            return 0.0
+        return ix*iy / float(max(1, min(b1[2]*b1[3], b2[2]*b2[3])))
+
+    for a in arrows:
+        x, y = int(round(a["x"])), int(round(a["y"]))
+        paint = a.get("paint")
+        if a.get("ghost"):
+            pass                      # 背景同色车：无 paint，按 unknown 补车
+        elif paint not in cfg["color_ranges"] or a.get("bg", 1.0) > 0.20:
+            continue
+        if not (bx0 + 8 <= x <= bx1 - 8 and by0 + 8 <= y <= by1 - 8):
+            continue
+        if any(c["bx"] - 12 <= x <= c["bx"] + c["bw"] + 12 and
+               c["by"] - 12 <= y <= c["by"] + c["bh"] + 12
+               for c in cars):
+            continue
+        near = min((math.hypot(c["x"] - x, c["y"] - y)
+                    for c in cars if c["color"] == paint), default=1e9)
+        if near < ORPHAN_GAP * scale:
+            continue
+        if a.get("ghost"):
+            # 背景同色车无色块可查，直接按标准模型锚在箭头上
+            lid = 0
+            d = a.get("dir", "up")
+            bw0, bh0 = ORPHAN_MODEL.get(d, (125, 125))
+            bw = int(bw0 * scale)
+            bh = int(bh0 * scale)
+            bx, by = x - bw // 2, y - bh // 2
+        else:
+            m = masks.get(paint)
+            if m is None:
+                m = _paint_mask(hsv, cfg["color_ranges"][paint])
+                masks[paint] = m
+            R = int(ORPHAN_MAX_SIDE * scale) + 8
+            yy0, yy1 = max(0, y-R), min(img.shape[0], y+R+1)
+            xx0, xx1 = max(0, x-R), min(img.shape[1], x+R+1)
+            _, lab, stats, _ = cv2.connectedComponentsWithStats(
+                m[yy0:yy1, xx0:xx1], 8)
+            lid = int(lab[y-yy0, x-xx0])
+            d = a.get("dir", "up")
+            bw0, bh0 = ORPHAN_MODEL.get(d, (125, 125))
+            ok_region = (lid > 0 and
+                         ORPHAN_MIN_SIDE*scale <= stats[lid, 2] <= ORPHAN_MAX_SIDE*scale and
+                         ORPHAN_MIN_SIDE*scale <= stats[lid, 3] <= ORPHAN_MAX_SIDE*scale)
+            if ok_region:
+                bx = int(stats[lid, 0]) + xx0
+                by = int(stats[lid, 1]) + yy0
+                bw = int(stats[lid, 2])
+                bh = int(stats[lid, 3])
+                cx, cy = bx + bw // 2, by + bh // 2
+            else:
+                bw = int(bw0 * scale)
+                bh = int(bh0 * scale)
+                cx, cy = x, y
+                bx, by = cx - bw // 2, cy - bh // 2
+        if a.get("ghost"):
+            cx, cy = x, y
+        box = (bx, by, bw, bh)
+        if any(overlap_frac(box, (c["bx"], c["by"], c["bw"], c["bh"])) > 0.5
+               for c in cars + out):
+            continue
+        out.append({"x": cx, "y": cy, "bx": bx, "by": by,
+                    "bw": bw, "bh": bh,
+                    "color": "unknown" if a.get("ghost") else paint,
+                    "area": bw * bh,
+                    "obb": None, "dir": d, "vec": a.get("vec", pf.DIR_VEC[d]),
+                    "axis": a.get("axis", 0.0), "from_arrow": True})
+    return out
+
+
+def detect_cars_arrow_anchored(img, hsv, arrows, cfg):
+    """纯箭头锚点识别（by_color 玩法的实验路径）：
+
+    先检测箭头 → 箭头处 paint（最近色块）定颜色 → 该色块包围盒定尺寸；
+    色块粘连/异常超出单车模型时，按方向回落标准车模型并以箭头为中心。
+    每个有效箭头产出至多一辆车，箭头之间天然防重。
+    """
+    if not arrows:
+        return []
+    scale = (img.shape[1] / 1080.0 + img.shape[0] / 2400.0) / 2.0
+    bx0, by0, bx1, by1 = box_px(img.shape, cfg["board"])
+    masks = {}
+    out = []
+    for a in arrows:
+        x, y = int(round(a["x"])), int(round(a["y"]))
+        paint = a.get("paint")
+        if not (bx0 + 8 <= x <= bx1 - 8 and by0 + 8 <= y <= by1 - 8):
+            continue
+        if a.get("ghost"):
+            paint, bw0, bh0 = "unknown", 0, 0
+        elif paint not in cfg["color_ranges"] or a.get("bg", 1.0) > 0.25:
+            continue
+        d = a.get("dir", "up")
+        if paint == "unknown":
+            bw0, bh0 = ORPHAN_MODEL.get(d, (125, 125))
+        lid = 0
+        stats = None
+        xx0 = yy0 = 0
+        if paint != "unknown":
+            m = masks.get(paint)
+            if m is None:
+                m = _paint_mask(hsv, cfg["color_ranges"][paint])
+                masks[paint] = m
+            R = int(ORPHAN_MAX_SIDE * scale) + 8
+            yy0, yy1 = max(0, y-R), min(img.shape[0], y+R+1)
+            xx0, xx1 = max(0, x-R), min(img.shape[1], x+R+1)
+            _, lab, stats, _ = cv2.connectedComponentsWithStats(
+                m[yy0:yy1, xx0:xx1], 8)
+            lid = int(lab[y-yy0, x-xx0])
+        ok_region = (lid > 0 and
+                     ORPHAN_MIN_SIDE*scale <= stats[lid, 2] <= ORPHAN_MAX_SIDE*scale and
+                     ORPHAN_MIN_SIDE*scale <= stats[lid, 3] <= ORPHAN_MAX_SIDE*scale)
+        if ok_region:
+            bx = int(stats[lid, 0]) + xx0
+            by = int(stats[lid, 1]) + yy0
+            bw = int(stats[lid, 2])
+            bh = int(stats[lid, 3])
+            cx, cy = bx + bw // 2, by + bh // 2
+        else:
+            bw0, bh0 = ORPHAN_MODEL.get(d, (125, 125))
+            bw = int(bw0 * scale)
+            bh = int(bh0 * scale)
+            cx, cy = x, y
+            bx, by = cx - bw // 2, cy - bh // 2
+        if any((cx-o["x"])**2 + (cy-o["y"])**2 < 45**2 for o in out):
+            continue
+        out.append({"x": cx, "y": cy, "bx": bx, "by": by,
+                    "bw": bw, "bh": bh, "color": paint, "area": bw * bh,
+                    "obb": None, "dir": d, "vec": a.get("vec", pf.DIR_VEC[d]),
+                    "axis": a.get("axis", 0.0), "from_arrow": True})
+    return out
+
+
 def assign_arrows(cars, arrows):
     pairs = []
     for ci, c in enumerate(cars):
@@ -500,10 +716,14 @@ def cars_from_arrows(img, arrows, existing, hsv, cfg):
             continue
         r = 26
         h, w = hsv.shape[:2]
-        patch = hsv[max(0, y-r):min(h, y+r+1), max(0, x-r):min(w, x+r+1)].reshape(-1, 3)
-        color = paint_color(patch, cfg["classifier"])
-        if color is None:
-            continue
+        if a.get("ghost"):
+            # 背景同色车：颜色不可辨，按 unknown 造车（仅占位挡射线）
+            color = "unknown"
+        else:
+            patch = hsv[max(0, y-r):min(h, y+r+1), max(0, x-r):min(w, x+r+1)].reshape(-1, 3)
+            color = paint_color(patch, cfg["classifier"])
+            if color is None:
+                continue
         d = a.get("dir", "up")
         bw, bh = (78, 150) if d in ("up", "down") else (
             (150, 78) if d in ("left", "right") else (125, 125))
@@ -514,9 +734,11 @@ def cars_from_arrows(img, arrows, existing, hsv, cfg):
     return out
 
 
-# ---------- 可开出判定：车辆足迹占用图 + 分层射线 ----------
+# ---------- 可开出判定：车辆足迹占用图 + 射线 ----------
 CAR_LEN, CAR_WID, CAR_LEN_BUS = 118.0, 72.0, 155.0
-EXIT_RAY_TIERS = ((0.0, -0.20, 0.20), (0.0, -0.12, 0.12))
+# 射线沿横向偏移覆盖整个车宽（±0.45*车宽），任何一条被挡即不可开出。
+# 早期版本的第二层小偏移会从邻车边缘「擦过去」造成漏挡，已移除。
+EXIT_RAY_TIERS = ((0.0, -0.45, 0.45),)
 
 
 def _car_vec(car):
@@ -564,11 +786,20 @@ def car_footprint(car, shape, board, shrink=0.0):
                      for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1))], np.int32)
 
 
-def build_occupancy(cars, shape, board, obstacles=None):
+def build_occupancy(cars, shape, board, obstacles=None, garages=None):
     h, w = shape[:2]
     occ = np.zeros((h, w), np.int32)
     for i, c in enumerate(cars):
         cv2.fillPoly(occ, [car_footprint(c, shape, board, shrink=3)], i+1)
+    # 车库槽位(300+)：车可开入，射线视为通路；
+    # 棋盘左缘的地下停车场入口(400+)：方向性通路，仅向左行进的车可开入；
+    # 障碍(500+)：不可通行
+    gx0, _, gx1, _ = box_px(shape, board)
+    left_lim = gx0 + 0.15 * (gx1 - gx0)
+    for j, g in enumerate(garages or []):
+        v = 400 + j if g["x"] < left_lim else 300 + j
+        cv2.rectangle(occ, (g["bx"]-2, g["by"]-2),
+                      (g["bx"]+g["bw"]+2, g["by"]+g["bh"]+2), v, -1)
     for j, o in enumerate(obstacles or []):
         cv2.rectangle(occ, (o["bx"]-2, o["by"]-2),
                       (o["bx"]+o["bw"]+2, o["by"]+o["bh"]+2), 500+j, -1)
@@ -593,7 +824,10 @@ def _edge_dist(car, shape, board, off=0.0):
     return max(0.0, min(cand)) if cand else 0.0
 
 
-def _ray_scan(car, idx, occ, shape, board, off):
+LANE_TOL = 60.0   # 垂直于行进方向的车道容差（1080 基准）：超过视为不同车道
+
+
+def _ray_scan(car, idx, occ, shape, board, off, cars=None):
     ux, uy = _car_vec(car)
     px, py = -uy, ux
     ccx, ccy = _car_center(car)
@@ -602,25 +836,60 @@ def _ray_scan(car, idx, occ, shape, board, off):
     h, w = occ.shape[:2]
     d = _edge_dist(car, shape, board, off)
     t = _car_size(car, shape)[0]/2.0
+    scale = (shape[1]/1080.0 + shape[0]/2400.0)/2.0
+    tol = LANE_TOL*scale
     while t < d:
         x, y = int(cx+ux*t), int(cy+uy*t)
         if not (x0 <= x < x1 and y0 <= y < y1):
             return True, t, None
         if 0 <= x < w and 0 <= y < h:
             v = int(occ[y, x])
+            if 300 <= v < 400:      # 车库槽位：车可开入，视为通路
+                return True, t, None
+            if 400 <= v < 500:      # 地下停车场入口：入口朝右，向左行进可开入
+                if ux < -0.5:
+                    return True, t, None
+                return False, t, 500 + (v - 400)
             if v != 0 and v != idx+1:
+                if cars is not None and v < 500:
+                    b = cars[v-1]
+                    # 垂直于行进方向的中心距超过车道容差 → 不同车道，忽略
+                    perp = abs((b["x"]-ccx)*px + (b["y"]-ccy)*py)
+                    if perp > tol:
+                        t += 5.0
+                        continue
                 return False, t, v-1
         t += 5.0
     return True, d, None
 
 
-def exit_scan(car, idx, occ, shape, board):
+def hazard_overlap(car, occ, shape, board):
+    """车体足迹与障碍(500+)/方向性入口(400+)的重叠像素数。
+
+    车头已顶进斜坡等入口时，射线起点在障碍之外检测不到，需按初始重叠判挡。
+    方向性入口按行进方向过滤：入口朝右时，向左行进的车可开入，不算 hazard。
+    """
+    mask = np.zeros(occ.shape, np.uint8)
+    cv2.fillPoly(mask, [car_footprint(car, shape, board, shrink=3)], 1)
+    vals = occ[mask > 0]
+    ux, _ = _car_vec(car)
+    hz = 0
+    for v, n in zip(*np.unique(vals, return_counts=True)):
+        if v >= 500:
+            hz += int(n)
+        elif 400 <= v < 500 and ux > -0.5:
+            hz += int(n)
+    return hz
+
+
+def exit_scan(car, idx, occ, shape, board, cars=None):
     wid = _car_size(car, shape)[1]
     last = (False, len(EXIT_RAY_TIERS)-1, 0.0, None)
     for tier, offs in enumerate(EXIT_RAY_TIERS):
         ok, clear, blocker = True, 1e9, None
         for off in offs:
-            r_ok, r_clear, r_blocker = _ray_scan(car, idx, occ, shape, board, off*wid)
+            r_ok, r_clear, r_blocker = _ray_scan(
+                car, idx, occ, shape, board, off*wid, cars)
             if not r_ok:
                 ok, clear, blocker = False, r_clear, r_blocker
                 break
@@ -629,6 +898,38 @@ def exit_scan(car, idx, occ, shape, board):
             return True, tier, (0.0 if clear > 1e8 else clear), None
         last = (False, tier, clear, blocker)
     return last
+
+
+# ---------- 蓝色车库出口块（不可点击，仅作占位障碍） ----------
+# 人工复核确认：ring/dock 棋盘内浅蓝方块是车库出口，不是小汽车。
+# 块上数字会变化，判据只看「浅蓝低饱和 + 近正方形」，与高饱和长条普通蓝车区分。
+GARAGE_HUE = (95, 130)
+GARAGE_SAT = (55, 155)
+GARAGE_VAL = (165, 255)
+GARAGE_SIDE = (70, 190)
+GARAGE_AR = (0.70, 1.45)
+
+
+def _is_garage_exit(car, hsv, img_shape):
+    """车框近正方形、主色浅蓝低饱和者判为车库出口（数字不参与判定）。"""
+    sx = img_shape[1] / 1080.0
+    sy = img_shape[0] / 2400.0
+    w, h = car["bw"] / sx, car["bh"] / sy
+    if not (GARAGE_SIDE[0] <= w <= GARAGE_SIDE[1] and
+            GARAGE_SIDE[0] <= h <= GARAGE_SIDE[1]):
+        return False
+    ar = w / h
+    if not (GARAGE_AR[0] <= ar <= GARAGE_AR[1]):
+        return False
+    y0, y1 = max(0, car["by"]), min(img_shape[0], car["by"] + car["bh"])
+    x0, x1 = max(0, car["bx"]), min(img_shape[1], car["bx"] + car["bw"])
+    p = hsv[y0:y1, x0:x1].reshape(-1, 3)
+    if len(p) < 200:
+        return False
+    med = np.median(p, axis=0)
+    return (GARAGE_HUE[0] <= med[0] <= GARAGE_HUE[1] and
+            GARAGE_SAT[0] <= med[1] <= GARAGE_SAT[1] and
+            GARAGE_VAL[0] <= med[2] <= GARAGE_VAL[1])
 
 
 def detect_gray_obstacles(img, hsv, cfg):
@@ -979,13 +1280,29 @@ def analyze(img, cfg):
             c["dir"] = d
             c["vec"] = pf.DIR_VEC[d]
             c["axis"] = 0.0 if d in ("left", "right") else 90.0
-    if cfg.get("car_mode") != "by_color":
+    if cfg.get("car_mode") == "by_color":
+        cars += _cars_from_orphan_arrows(img, hsv, arrows, cars, cfg)
+    else:
         cars += cars_from_arrows(img, [a for i, a in enumerate(arrows) if i not in used],
                                  cars, hsv, cfg)
+    # 车库出口块不是车：移出可点击车列表，但保留为占位（车可开入）
+    gx0, gy0, gx1, gy1 = box_px(img.shape, cfg["board"])
+    garages = [c for c in cars if _is_garage_exit(c, hsv, img.shape) and
+               (c["x"] > gx0 + 0.78 * (gx1 - gx0) or
+                c["x"] < gx0 + 0.22 * (gx1 - gx0) or
+                c["y"] < gy0 + 0.22 * (gy1 - gy0))]
+    if garages:
+        gid = {id(c) for c in garages}
+        cars = [c for c in cars if id(c) not in gid]
     obstacles = detect_gray_obstacles(img, hsv, cfg)
-    occ = build_occupancy(cars, img.shape, cfg["board"], obstacles)
+    occ = build_occupancy(cars, img.shape, cfg["board"], obstacles, garages)
     for i, c in enumerate(cars):
-        ok, tier, clear, blocker = exit_scan(c, i, occ, img.shape, cfg["board"])
+        if hazard_overlap(c, occ, img.shape, cfg["board"]) > 150:
+            c.update(can_exit=False, exit_tier=len(EXIT_RAY_TIERS)-1,
+                     exit_clear=0, exit_blocker=599)
+            c["tap"] = pick_tap_point(c, hsv)
+            continue
+        ok, tier, clear, blocker = exit_scan(c, i, occ, img.shape, cfg["board"], cars)
         c["can_exit"] = ok
         c["exit_tier"] = tier
         c["exit_clear"] = int(clear)
@@ -1019,6 +1336,7 @@ def analyze(img, cfg):
                               (0.75, 0.18, 1, 0.42), 0.70, 60)
         close = hits[0] if hits else None
     return {"cars": cars, "target": target, "obstacles": obstacles,
+            "garages": garages,
             "empty_slots": detect_slots(img, cfg),
             "unlock_slots": detect_unlock_slots(img, cfg),
             "tilt": tilt_info(arrows), "arrows": len(arrows),

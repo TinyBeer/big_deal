@@ -4,9 +4,9 @@
 
 ## Python 环境
 
-- `tools/` 下所有 Python 辅助工具（ring、parking、slots、sand、ants、dogs、spool、lines、snacks、screws、dock、panda_browse 等）统一使用 conda 环境 `big_deal`：
+- `tools/` 下所有 Python 辅助工具（pickup、slots、sand、ants、dogs、spool、lines、snacks、screws、panda_browse、find-diff 等）统一使用 conda 环境 `big_deal`：
   - 环境名固定为 `big_deal`；解释器路径随机器而异，由 `tools/common/python_env.sh` 解析（显式覆盖变量 > 激活的 venv/conda > PATH）
-  - 运行前先 `conda activate big_deal`；若无法激活，可显式设置对应覆盖变量（如 `RING_PYTHON` / `PARKING_PYTHON`）指向该环境的解释器，或用其绝对路径调用
+  - 运行前先 `conda activate big_deal`；若无法激活，可显式设置对应覆盖变量（如 `PICKUP_PYTHON` / `SPOOL_PYTHON`）指向该环境的解释器，或用其绝对路径调用
   - 不要使用未安装项目依赖的解释器（系统 `python3` 通常缺少 cv2）；运行视觉脚本前先确认 `python -c "import cv2"` 可用
 - 依赖清单为 `tools/requirements.txt`，安装一次即可（`python -m pip install -r tools/requirements.txt`）
 
@@ -27,6 +27,12 @@
 - 禁止在 `tools/<工具名>/` 内另写广告退出循环（等待倒计时、点返回文案、按返回键的重复实现）；工具只提供自己的判据与参数（`is_in_game` / `on_frame` / `return_point_fn` 等回调）
 - 公共 `exit_ad` 已统一处理返回文案并集（`点击立即返回` / `立即返回` / `返回游戏`）、WebView 落地页、安全验证不误按返回键、返回键次数上限 `max_backs`，游戏判据仅作事后校验
 - 特殊场景（如 `snacks` 开局「检测到广告页即返回」）可保留专属判据，但通用能力（WebView 检测、按返回键）必须复用公共模块，不得重复实现
+
+## 标注数据与人工复核
+
+- 凡是需要标注数据的场景（模板图裁剪、区域坐标、颜色池、阈值标定、回归样本筛选等），**必须有人工参与**：由人工标注，或由工具/AI 生成后经人工复核确认，二者至少其一
+- 禁止仅凭自动标注或单次识别结果就把数据写入源码模板、配置或作为判定依据；标注错误会直接引发误识别、误点击等连锁问题
+- 新增或替换模板、调整标定参数时，需同时准备对照样本（正例与易混淆的反例）验证区分度，并在提交说明中注明已由人工标注或复核
 
 ## 其他说明
 
