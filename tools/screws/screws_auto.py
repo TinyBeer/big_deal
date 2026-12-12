@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import screw_vision as sv  # noqa: E402
 from common.adb import dump_ui, find_text_node, key_back, tap  # noqa: E402
+from common.ad_flow import exit_ad  # noqa: E402
 from common.notify import add_notify_args, notify_phone, send_notify  # noqa: E402
 
 RETURN_TEXTS = ("点击立即返回", "立即返回", "返回游戏")
@@ -68,47 +69,16 @@ def in_game(img, serial=None):
 
 
 def return_to_game(serial, args, quick_back=False):
-    """等广告结束并回到对局。
-
-    quick_back=True 用于「挂机久无操作自动跳广告」：不等倒计时，直接找返回控件。
-    解锁广告先等 ad_wait；随后反复找返回文案（浮标可能晚出现，或要点多次），
-    没回游戏再用返回键兜底。
-    """
-    deadline = time.time() + args.ad_timeout
-    if not quick_back:
-        time.sleep(max(0.0, args.ad_wait))
-    backs = 0
-    text_attempts = 0
-    grab_fails = 0
-    while time.time() < deadline:
-        img = grab(serial)
-        if img is None:
-            grab_fails += 1
-            if grab_fails >= 3:
-                print("  连续抓图失败，停止等待广告返回", flush=True)
-                return False
-            time.sleep(1.0)
-            continue
-        grab_fails = 0
-        if in_game(img, serial):
-            return True
-        # 返回文案浮标出现时机不定，且点一次可能不够（挽留页），每轮都再找
-        hit = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if hit and text_attempts < args.max_back + 2:
-            tap(hit[0][0], hit[0][1], serial, touch=True)
-            text_attempts += 1
-            print("  点返回控件 (%d,%d) %d/%d" % (
-                hit[0][0], hit[0][1], text_attempts, args.max_back + 2), flush=True)
-            time.sleep(1.5)
-            continue
-        if backs < args.max_back:
-            key_back(serial)
-            backs += 1
-            print("  按返回键 %d/%d" % (backs, args.max_back), flush=True)
-            time.sleep(1.0 if quick_back else 1.5)
-            continue
-        time.sleep(0.5 if quick_back else 1.5)
-    return False
+    """等广告结束并回到对局；quick_back=True 用于挂机自动跳广告。"""
+    return exit_ad(
+        serial,
+        ad_wait=0 if quick_back else args.ad_wait,
+        ad_timeout=args.ad_timeout,
+        max_clicks=args.max_back + 2,
+        max_backs=args.max_back,
+        is_in_game=lambda img: in_game(img, serial),
+        grab_fn=grab,
+    )
 
 
 def locked_boxes(img):

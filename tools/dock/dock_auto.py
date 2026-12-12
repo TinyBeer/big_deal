@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import dock_vision as dv
 from common.adb import dump_ui, find_text_node, key_back, tap
+from common.ad_flow import exit_ad
 from common.notify import add_notify_args, send_notify
 
-RETURN_TEXTS = ("点击立即返回", "立即返回", "返回游戏")
 SECURITY_TEXTS = ("安全验证", "京东验证")
 TOOL_NAME = "接驳位解锁"
 
@@ -58,30 +58,12 @@ def click_claim(serial, res):
 
 def return_to_game(serial, args):
     """等广告走完并回到对局。返回 True 表示已在对局里。"""
-    deadline = time.time() + args.ad_timeout
-    time.sleep(max(0.0, args.ad_wait))
-    back_pressed = 0
-    while time.time() < deadline:
-        img = dv.grab(serial)
-        if img is not None:
-            if dv.is_game(img):
-                return True
-            hit = dv.find_return(img)
-            if hit:
-                tap(hit[0], hit[1], serial)
-                time.sleep(1.5)
-                continue
-        # 文本兜底（广告页的“点击立即返回”是可控控件）
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            tap(found[0][0], found[0][1], serial, touch=True)
-            time.sleep(1.5)
-            continue
-        if back_pressed < args.max_back:
-            key_back(serial)
-            back_pressed += 1
-        time.sleep(1.5)
-    return False
+    return exit_ad(
+        serial, ad_wait=args.ad_wait, ad_timeout=args.ad_timeout,
+        max_clicks=args.max_back + 2, max_backs=args.max_back,
+        is_in_game=dv.is_game, grab_fn=dv.grab,
+        return_point_fn=dv.find_return,
+    )
 
 
 def wait_state(serial, args, timeout=12.0):

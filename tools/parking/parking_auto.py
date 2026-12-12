@@ -21,7 +21,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import parking_vision as pv
-from common.adb import dump_ui, find_text_node, key_back, tap
+from common.adb import dump_ui, find_text_node, tap
+from common.ad_flow import exit_ad
 from common.notify import add_notify_args, send_notify
 
 RETURN_TEXTS = ("立即返回", "返回游戏")
@@ -74,22 +75,12 @@ def wait_for_user(serial, timeout):
 
 def watch_ad_return(serial, wait, timeout):
     """等广告播完，点「点击立即返回」回游戏。"""
-    time.sleep(wait)
-    start = time.time()
-    while time.time() - start < max(0, timeout - wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(pos[0], pos[1], serial, touch=True)
-            time.sleep(1.5)
-        img = pv.grab(serial)
-        if img is not None and float(img.mean()) > 20:
-            r = pv.analyze(img)
-            if r["cars"]:
-                return True
-        time.sleep(1)
-    key_back(serial)
-    return False
+    def in_game(img):
+        return (img is not None and float(img.mean()) > 20
+                and bool(pv.analyze(img)["cars"]))
+
+    return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
+                   is_in_game=in_game, grab_fn=pv.grab)
 
 
 def dismiss_popup(serial):

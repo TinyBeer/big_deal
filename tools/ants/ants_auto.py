@@ -24,13 +24,13 @@ import cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 from ants_vision import analyze, annotate, grab, CN, detect_queue  # noqa: E402
-from common.adb import detect_device, dump_ui, find_text_node, key_back
+from common.adb import detect_device
 from common.adb import tap as adb_tap
+from common.ad_flow import exit_ad  # noqa: E402
 from common.notify import add_notify_args, send_notify
 
 ROOT = "/home/beer/workspace/big_deal"
 ANNOTATED = os.path.join(ROOT, "outputs", "ants", "ants_annotated.png")
-RETURN_TEXTS = ("点击立即返回", "返回游戏")
 TOOL_NAME = "搬砖大战"
 # 点击后最少保护多久才允许因“已在槽里看到”而解除冷却。太短会在入槽动画
 # 造成的识别抖动窗口里重复投同色（曾连投 3 个 peach）。
@@ -47,21 +47,14 @@ def tap(serial, x, y):
 
 
 def watch_ad_return(serial, args):
-    """看完广告后等待回到对局；遇到「点击立即返回」就点。"""
-    time.sleep(args.ad_wait)
-    start = time.time()
-    while time.time() - start < max(0, args.ad_timeout - args.ad_wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(serial, pos[0], pos[1])
-            time.sleep(1.5)
-        img = grab(serial)
-        if img is not None and float(img.mean()) > 20 and len(detect_queue(img)) > 0:
-            return True
-        time.sleep(1)
-    key_back(serial)
-    return False
+    """看完广告后等待回到对局；退出流程交给公共 ad_flow。"""
+
+    def in_game(img):
+        return (img is not None and float(img.mean()) > 20
+                and len(detect_queue(img)) > 0)
+
+    return exit_ad(serial, ad_wait=args.ad_wait, ad_timeout=args.ad_timeout,
+                   is_in_game=in_game, grab_fn=grab)
 
 
 def unlock_all(serial, args):

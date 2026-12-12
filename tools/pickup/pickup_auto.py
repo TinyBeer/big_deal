@@ -20,7 +20,6 @@ from common.ad_flow import exit_ad, is_ad_page  # noqa: E402
 from common.notify import add_notify_args, send_notify  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-RETURN_TEXTS = ("立即返回", "返回游戏")
 SECURITY_TEXTS = ("安全验证", "京东验证")
 DISMISS_TEXTS = ("不了", "关闭", "下次再说", "跳过", "我知道了")
 END_TEXTS = ("挑战失败", "挑战成功", "挑战完成", "再来一局")
@@ -41,7 +40,7 @@ def wait_for_user(serial, timeout, cfg):
         if has_security(serial):
             continue
         img = grab(serial)
-        if find_text_node(dump_ui(serial), RETURN_TEXTS):
+        if is_ad_page(serial):
             continue
         if img is not None and float(img.mean()) > 30:
             return True

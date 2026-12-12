@@ -21,6 +21,13 @@
 - 目录由 `tools/common/shell_runtime.sh` 的 `tool_ensure_outputs <工具名>` 创建；手动保存截图或调试数据时先 `mkdir -p outputs/<工具名>`
 - adb 抓图的标准命令：`adb exec-out screencap -p > outputs/<工具名>/<工具名>_capture.png`
 
+## 广告处理
+
+- 所有涉及广告的工具优先复用 `tools/common/ad_flow.py`：退出走 `exit_ad()`，判断是否广告页走 `is_ad_page()`，判断 WebView 落地页走 `has_webview()`
+- 禁止在 `tools/<工具名>/` 内另写广告退出循环（等待倒计时、点返回文案、按返回键的重复实现）；工具只提供自己的判据与参数（`is_in_game` / `on_frame` / `return_point_fn` 等回调）
+- 公共 `exit_ad` 已统一处理返回文案并集（`点击立即返回` / `立即返回` / `返回游戏`）、WebView 落地页、安全验证不误按返回键、返回键次数上限 `max_backs`，游戏判据仅作事后校验
+- 特殊场景（如 `snacks` 开局「检测到广告页即返回」）可保留专属判据，但通用能力（WebView 检测、按返回键）必须复用公共模块，不得重复实现
+
 ## 其他说明
 
 - 各工具的用途、入口与参数见 `tools/README.md`，项目总览见根目录 `readme.md`

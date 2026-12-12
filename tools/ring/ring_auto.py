@@ -23,7 +23,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import ring_vision as rv
-from common.adb import dump_ui, find_text_node, key_back, tap
+from common.adb import dump_ui, find_text_node, tap
+from common.ad_flow import exit_ad
 from common.notify import add_notify_args, send_notify
 
 RETURN_TEXTS = ("立即返回", "返回游戏")
@@ -83,28 +84,8 @@ def wait_for_user(serial, timeout):
 
 
 def watch_ad_return(serial, wait, timeout):
-    time.sleep(wait)
-    start = time.time()
-    while time.time() - start < max(0, timeout - wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(pos[0], pos[1], serial, touch=True)
-            time.sleep(1.5)
-        img = rv.grab(serial)
-        if img is not None and rv.is_game(img):
-            return True
-        time.sleep(1)
-    # 超时兜底：确认当前不在对局界面才按返回，避免把对局退掉
-    img = rv.grab(serial)
-    if img is not None and rv.is_game(img):
-        return True
-    if has_security_check(serial):
-        print("安全验证界面，不按返回键", flush=True)
-        return False
-    print("广告等待超时：当前非对局界面，按返回键兜底", flush=True)
-    key_back(serial)
-    return False
+    return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
+                   is_in_game=rv.is_game, grab_fn=rv.grab)
 
 
 def dismiss_gift_popup(img, serial, args, pos=None):

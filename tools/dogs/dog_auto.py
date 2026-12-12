@@ -30,6 +30,7 @@ import dog_annotate
 import fixed_match
 from common.adb import dump_ui, find_text_node, key_back
 from common.adb import tap as adb_tap, tap_touch as adb_tap_touch
+from common.ad_flow import exit_ad  # noqa: E402
 from common.notify import add_notify_args, send_notify, notify_phone  # noqa: E402
 
 CORRIDOR_LOCKS = [
@@ -69,26 +70,10 @@ def has_game_content(result):
 
 
 def watch_ad_return(serial, wait, timeout):
-    time.sleep(wait)
-    start = time.time()
-    while time.time() - start < max(0, timeout - wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(pos[0], pos[1], serial)
-            time.sleep(1.5)
-            continue  # 点击后重新确认广告页控件确实消失
-        img = dog_annotate.grab(serial)
-        if float(img.mean()) < 12:  # 广告黑屏
-            time.sleep(1)
-            continue
-        # 广告控件已消失且画面非黑：认为已回到游戏。
-        # 注意 analyze() 总会返回 4 个狗窝+若干出口槽位（即使全是「未知」），
-        # 不能用 result["houses"] or result["dogs"] 判断，否则广告未结束就误报成功。
-        # 回到游戏后可能仍有奖励弹窗，由主循环的 dismiss_popup 处理。
-        return True
-    key_back(serial)
-    return False
+    # analyze() 总会返回固定槽位，不能据此判对局；这里只排除广告黑屏。
+    return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
+                   is_in_game=lambda img: float(img.mean()) >= 12,
+                   grab_fn=dog_annotate.grab)
 
 
 TPL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "popup")

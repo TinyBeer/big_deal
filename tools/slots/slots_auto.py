@@ -26,7 +26,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import slots_vision as sv
-from common.adb import dump_ui, find_text_node, key_back, tap
+from common.adb import dump_ui, find_text_node, tap
+from common.ad_flow import exit_ad
 from common.notify import add_notify_args, send_notify
 
 RETURN_TEXTS = ("立即返回", "返回游戏")
@@ -73,22 +74,11 @@ def in_game(img, threshold):
 
 
 def watch_ad_return(serial, args):
-    time.sleep(args.ad_wait)
-    start = time.time()
-    while time.time() - start < max(0, args.ad_timeout - args.ad_wait):
-        found = find_text_node(dump_ui(serial), RETURN_TEXTS)
-        if found:
-            pos, _ = found
-            tap(pos[0], pos[1], serial, touch=True)
-            time.sleep(1.5)
-        img = sv.grab(serial)
-        if img is not None and float(img.mean()) > 20:
-            guard_terminal(img, args.revive_threshold)
-            if in_game(img, args.revive_threshold):
-                return True
-        time.sleep(1)
-    key_back(serial)
-    return False
+    return exit_ad(serial, ad_wait=args.ad_wait, ad_timeout=args.ad_timeout,
+                   is_in_game=lambda img: float(img.mean()) > 20 and
+                   in_game(img, args.revive_threshold),
+                   grab_fn=sv.grab,
+                   on_frame=lambda img: guard_terminal(img, args.revive_threshold))
 
 
 def dismiss_popup(serial):

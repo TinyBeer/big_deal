@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 import snacks_vision as sv  # noqa: E402
 from common.adb import detect_device, dump_ui, key_back, tap  # noqa: E402
+from common.ad_flow import has_webview  # noqa: E402
 from common.notify import add_notify_args, notify_phone, send_notify  # noqa: E402
 from common.screen import grab  # noqa: E402
 
@@ -102,9 +103,7 @@ def back_from_ad_if_needed(serial, img=None):
         print("检测到看广告页面（无退出按钮），已返回", flush=True)
         time.sleep(1.0)
         return True
-    root = dump_ui(serial)
-    if root is not None and any(
-            "WebView" in (n.get("class") or "") for n in root.iter("node")):
+    if has_webview(dump_ui(serial)):
         key_back(serial)
         print("检测到看广告页面（WebView），已返回", flush=True)
         time.sleep(1.0)
