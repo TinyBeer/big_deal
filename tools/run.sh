@@ -17,9 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # 名称 | 说明（顺序即菜单顺序）
 TOOLS=(
-  "pickup|接客（自动判断环形岛/停车场）"
-  "ring|环形岛接客（旧实现）"
-  "parking|停车场接客（旧实现）"
+  "pickup|接客（自动判断环形岛/停车场/螺丝接驳位）"
   "slots|色块入槽"
   "spool|线卷三消"
   "lines|线条解放"
@@ -27,7 +25,6 @@ TOOLS=(
   "ants|搬砖大战"
   "sand|沙画收集"
   "screws|螺丝三消"
-  "dock|螺丝接驳位解锁"
   "snacks|零食/饮料自动购买"
   "panda_browse|熊猫乐园浏览任务"
   "find-diff|找不同差异检测"

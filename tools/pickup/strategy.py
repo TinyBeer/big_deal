@@ -51,6 +51,19 @@ def parking_options(ap):
     ap.add_argument("--slot-confirm", type=int, default=1)
 
 
+def dock_options(ap):
+    ap.add_argument("--max-unlock", type=int, default=6,
+                    help="本轮最多解锁几个接驳位")
+    ap.add_argument("--max-fails", type=int, default=3,
+                    help="连续解锁失败上限")
+    ap.add_argument("--claim", action="store_true",
+                    help="福利弹窗点「领取(视频)」而不是 X（默认只关弹窗）")
+    ap.add_argument("--batch-size", type=int, default=3)
+    ap.add_argument("--batch-gap", type=float, default=0.35)
+    ap.add_argument("--batch-empty-margin", type=int, default=1)
+    ap.add_argument("--slot-confirm", type=int, default=2)
+
+
 def available_cars(result, cfg):
     return [c for c in result["cars"]
             if c.get("can_exit") and c["color"] not in cfg["not_car"]]
@@ -95,7 +108,8 @@ def should_stop(result, args, cfg):
     return stop, {"n_empty": n_empty, "docked": sorted(docked), "fresh": len(fresh)}
 
 
-STRATEGIES = {"ring": (pick, should_stop), "parking": (pick, should_stop)}
+STRATEGIES = {"ring": (pick, should_stop), "parking": (pick, should_stop),
+              "dock": (pick, should_stop)}
 
 
 def get(cfg):

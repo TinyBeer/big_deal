@@ -116,6 +116,7 @@ RING = {
     "revive": "revive_banner.png",
     "end": "fail_banner.png",
     "confirm": "use_button.png",
+    "detect_tpl": "detect.png",  # 左上角蓝色暂停按钮，用于游戏类型自动识别
     "target_mode": "dock",     # 统一策略：只看接驳区颜色，不判断队首乘客
     "tilt_stop": False,        # 倾斜关继续自动处理
     "rotary_stop": False,      # 环形岛无旋转圆盘关卡
@@ -146,6 +147,7 @@ PARKING = {
     "revive": None,
     "end": None,
     "confirm": None,
+    "detect_tpl": "detect.png",  # 左上角绿色齿轮设置按钮
     "target_mode": "dock",     # 统一策略：只看接驳区颜色，不判断队首乘客
     "tilt_stop": True,         # 倾斜关默认解锁后停手
     "rotary_stop": True,       # 旋转圆盘关卡立即停手（常规斜车不在停手范围）
@@ -160,7 +162,67 @@ PARKING = {
     },
 }
 
-PROFILES = {"ring": RING, "parking": PARKING}
+# 接驳位解锁 + 接客（螺丝/叉车关）：车与箭头和停车场同源，额外多一排螺丝解锁按钮。
+# 空槽用颜色连通域检测（虚线框倾斜，模板匹配不稳）；解锁按钮用橙色螺丝头环形校验。
+DOCK = {
+    "slug": "dock",
+    "name": "接驳位解锁接客",
+    "template_dir": os.path.join(TEMPLATES, "dock"),
+    "board": (0.03, 0.49, 0.97, 0.88),
+    "dock": (0.02, 0.35, 0.98, 0.46),
+    "queue": None,
+    "gift_search": None,
+    "classifier": classify_full,
+    "not_car": NOT_CAR_COLORS,
+    "car_colors": COLOR_NAMES,
+    "unlock_tpl": None,
+    "unlock_mode": "screw",
+    "slot_tpl": None,
+    "slot_mode": "color",
+    "game_mark": "game_mark.png",
+    "revive": "revive_banner.png",  # 棕色「复活」横幅：命中立即停手
+    "end": None,
+    "confirm": None,       # 点螺丝直接跳广告，无「使用」确认
+    "gift_x": None,
+    "claim_tpl": "claim.png",
+    "close_tpl": "close_x.png",
+    "return_tpl": "return_tag.png",
+    "detect_tpl": "detect.png",  # 左上角蓝色暂停按钮
+    "target_mode": "dock",
+    "tilt_stop": False,
+    "rotary_stop": False,
+    "batch": True,
+    "slot_confirm": 2,
+    "car_mode": "by_color",
+    "shape_match": False,  # dock 无可用的车形模板，带锁车靠点击无响应屏蔽
+    "color_ranges": {
+        "red": ((0, 10), (174, 179)),
+        "orange": ((11, 27),),
+        "yellow": ((28, 35),),
+        "lime": ((36, 48),),
+        "green": ((49, 78),),
+        "cyan": ((79, 98),),
+        "blue": ((99, 114),),
+        "purple": ((115, 147),),
+        "pink": ((148, 173),),
+    },
+    # 空槽：浅紫底 + 白虚线框，HSV 100~150 / S25~80 / V>=190
+    "slot_hue": (100, 150),
+    "slot_smin": 25,
+    "slot_smax": 80,
+    "slot_vmin": 190,
+    "slot_area": (12000, 40000),
+    "slot_side": (140, 230),
+    # 螺丝解锁按钮：橙色螺丝头 + 白色圆角托底
+    "screw_hue": (8, 30),
+    "screw_smin": 150,
+    "screw_vmin": 150,
+    "screw_area": (150, 900),
+    "screw_side": (13, 36),
+    "screw_fill": 0.45,
+}
+
+PROFILES = {"ring": RING, "parking": PARKING, "dock": DOCK}
 
 
 def get(name):

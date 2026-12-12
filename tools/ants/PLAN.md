@@ -39,7 +39,7 @@ tools/ants/quick.sh --notify-message "搬完了"    # 自定义通知内容
 ```
 
 ## 结束通知
-- 和 slots/parking/ring/dogs 一致：结束时用 AutoJS6 在手机状态栏发通知。
+- 和 slots/pickup/dogs 一致：结束时用 AutoJS6 在手机状态栏发通知。
 - `notify_phone()` 把 `notice("搬砖大战", 消息)` 写到临时 .js → push 到 `/sdcard/Scripts/ants_notify.js` → 用 `am start` 拉起 AutoJS6 的 `RunIntentActivity` 执行；`notice()` 是 AutoJS6 全局函数。
 - 通知内容默认自动拼：`[停止原因；]解锁 N 次，点击 N 次，耗时 Ns`。停止原因涵盖复活弹窗、关卡结束、idle 超时、max-clicks、用户中断。
 - `--no-notify` 或 `--dry-run` 时不发。已实测脚本推送与 AutoJS6 拉起成功。

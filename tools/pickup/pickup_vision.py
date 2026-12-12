@@ -681,11 +681,103 @@ def match_template(img, cfg, name, box, threshold, nms, offset=(0, 0)):
 
 
 def detect_slots(img, cfg):
+    if cfg.get("slot_mode") == "color":
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        return detect_empty_slots_by_color(img, hsv, cfg)
     return match_template(img, cfg, cfg["slot_tpl"], cfg["dock"],
                           cfg["slot_threshold"], cfg["slot_nms"])
 
 
+def detect_empty_slots_by_color(img, hsv, cfg):
+    """dock 空停泊位：浅紫底 + 白虚线框，用 HSV 连通域检测（虚线倾斜，模板不稳）。"""
+    x0, y0, x1, y1 = region_px(img, cfg["dock"])
+    patch = hsv[y0:y1, x0:x1]
+    lo, hi = cfg["slot_hue"]
+    m = ((patch[:, :, 0] >= lo) & (patch[:, :, 0] <= hi) &
+         (patch[:, :, 1] >= cfg["slot_smin"]) & (patch[:, :, 1] <= cfg["slot_smax"]) &
+         (patch[:, :, 2] >= cfg["slot_vmin"])).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    n, _, stats, cents = cv2.connectedComponentsWithStats(m, 8)
+    pts = []
+    amin, amax = cfg["slot_area"]
+    smin, smax = cfg["slot_side"]
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if not (amin <= area <= amax) or not (smin <= w <= smax):
+            continue
+        if not (smin <= h <= smax):
+            continue
+        pts.append((int(cents[i][0])+x0, int(cents[i][1])+y0))
+    return sorted(pts)
+
+
+def _screw_ring_stats(hsv, cx, cy, r1, r2, cfg):
+    """螺丝图标内/外圆环的白、橙占比。"""
+    pad = int(r2) + 2
+    patch = hsv[max(0, cy-pad):cy+pad+1, max(0, cx-pad):cx+pad+1]
+    if patch.shape[:2] != (2*pad+1, 2*pad+1):
+        return None
+    ys, xs = np.mgrid[-pad:pad+1, -pad:pad+1]
+    rr = np.sqrt(xs**2+ys**2)
+    sel = (rr >= r1) & (rr <= r2)
+    if not sel.any():
+        return None
+    px = patch[sel]
+    h, s, v = px[:, 0], px[:, 1], px[:, 2]
+    oh, ol = cfg["screw_hue"]
+    return {
+        "white": float(((s < 60) & (v > 215)).mean()),
+        "orange": float(((h >= oh) & (h <= ol) &
+                         (s > cfg["screw_smin"]) & (v > cfg["screw_vmin"])).mean()),
+    }
+
+
+def detect_screw_unlock_slots(img, cfg):
+    """dock 解锁按钮：橙色螺丝头 + 白色圆角托底，两层环形校验排除车顶橙点。"""
+    x0, y0, x1, y1 = region_px(img, cfg["dock"])
+    patch = img[y0:y1, x0:x1]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    oh, ol = cfg["screw_hue"]
+    m = ((hsv[:, :, 0] >= oh) & (hsv[:, :, 0] <= ol) &
+         (hsv[:, :, 1] > cfg["screw_smin"]) & (hsv[:, :, 2] > cfg["screw_vmin"]))
+    m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, _, stats, cents = cv2.connectedComponentsWithStats(m)
+    pts = []
+    amin, amax = cfg["screw_area"]
+    smin, smax = cfg["screw_side"]
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if not (amin <= area <= amax):
+            continue
+        if not (smin <= w <= smax and smin <= h <= smax):
+            continue
+        if not (0.6 <= w/float(h) <= 1.7):
+            continue
+        if area/float(w*h) < cfg["screw_fill"]:
+            continue
+        cx, cy = int(cents[i][0]), int(cents[i][1])
+        inner = _screw_ring_stats(hsv, cx, cy, 13, 20, cfg)
+        outer = _screw_ring_stats(hsv, cx, cy, 21, 30, cfg)
+        if not inner or not outer:
+            continue
+        if not (inner["white"] >= 0.85 and inner["orange"] <= 0.05 and
+                outer["orange"] <= 0.10 and outer["white"] >= 0.55):
+            continue
+        pts.append((cx+x0, cy+y0))
+    return _dedup_x(pts, 60)
+
+
+def _dedup_x(pts, min_gap):
+    out = []
+    for p in sorted(pts):
+        if all(abs(p[0]-q[0]) > min_gap for q in out):
+            out.append(p)
+    return out
+
+
 def detect_unlock_slots(img, cfg):
+    if cfg.get("unlock_mode") == "screw":
+        return detect_screw_unlock_slots(img, cfg)
     return match_template(img, cfg, cfg["unlock_tpl"], cfg["dock"],
                           cfg["unlock_threshold"], max(30, int(70*img.shape[1]/1080.0)),
                           cfg["unlock_offset"])
@@ -709,6 +801,28 @@ def detect_dock_colors(img, hsv, cfg):
         ys, xs = np.where(lab == i)
         if xs.size < 100:
             continue
+        color = paint_color(patch[ys, xs], cfg["classifier"])
+        if color is None:
+            continue
+        cars.append({"x": int(cents[i][0])+x0, "y": int(cents[i][1])+y0,
+                     "bx": x+x0, "by": y+y0, "bw": w, "bh": h,
+                     "color": color, "area": int(area)})
+    return {"colors": sorted(set(c["color"] for c in cars)), "cars": cars}
+
+
+def detect_dock_car_colors(img, hsv, cfg):
+    """dock 停泊位车色：高饱和彩色块，排除浅紫空槽(S~63)与浅蓝背景(S~120)。"""
+    x0, y0, x1, y1 = region_px(img, cfg["dock"])
+    patch = hsv[y0:y1, x0:x1]
+    m = ((patch[:, :, 1] > 140) & (patch[:, :, 2] > 100)).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    n, lab, stats, cents = cv2.connectedComponentsWithStats(m)
+    cars = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if area < 2500 or w < 40 or h < 50 or area > 60000:
+            continue
+        ys, xs = np.where(lab == i)
         color = paint_color(patch[ys, xs], cfg["classifier"])
         if color is None:
             continue
@@ -762,12 +876,17 @@ def detect_queue(img, cfg):
             "seq": seq, "head_side": "left"}
 
 
+# 左上角设置/暂停按钮搜索区（相对画面宽高），用于游戏类型识别与「是否在对局」
+DETECT_BOX = (0.0, 0.0, 0.22, 0.25)
+
+
 def is_game(img, cfg):
-    tpl = load_template(cfg, cfg["game_mark"])
+    """左上角设置按钮命中即在对局；亮度校验排除弹窗黑幕下的误匹配。"""
+    tpl = load_template(cfg, cfg.get("detect_tpl"))
     if tpl is None:
-        return True
-    h, w = img.shape[:2]
-    search = img[int(0.88*h):h, 0:int(0.5*w)]
+        return True  # 未配置模板的玩法沿用旧行为，不阻断
+    x0, y0, x1, y1 = region_px(img, DETECT_BOX)
+    search = img[y0:y1, x0:x1]
     if search.size == 0 or tpl.shape[0] > search.shape[0] or tpl.shape[1] > search.shape[1]:
         return False
     tpl_v = float(cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)[:, :, 2].mean())
@@ -883,18 +1002,38 @@ def analyze(img, cfg):
                 c["color"] = "special"
                 c["can_exit"] = False
     if cfg["target_mode"] == "dock":
-        target = detect_dock_colors(img, hsv, cfg)
+        target = (detect_dock_car_colors(img, hsv, cfg) if cfg["slug"] == "dock"
+                  else detect_dock_colors(img, hsv, cfg))
         target["head"] = None
     else:
         target = detect_queue(img, cfg)
         target["cars"] = []
     revive, end, gift = detect_popups(img, cfg)
+    claim = close = None
+    if cfg.get("claim_tpl"):
+        hits = match_template(img, cfg, cfg["claim_tpl"],
+                              (0, 0.50, 1, 0.82), 0.70, 60)
+        claim = hits[0] if hits else None
+    if cfg.get("close_tpl"):
+        hits = match_template(img, cfg, cfg["close_tpl"],
+                              (0.75, 0.18, 1, 0.42), 0.70, 60)
+        close = hits[0] if hits else None
     return {"cars": cars, "target": target, "obstacles": obstacles,
             "empty_slots": detect_slots(img, cfg),
             "unlock_slots": detect_unlock_slots(img, cfg),
             "tilt": tilt_info(arrows), "arrows": len(arrows),
             "revive": revive, "end": end, "gift_x": gift,
+            "claim": claim, "close": close, "popup": bool(claim or close),
             "is_game": is_game(img, cfg), "confirm": detect_unlock_confirm(img, cfg)}
+
+
+def find_return_point(img, cfg):
+    """dock 广告落地页右上角红袋「点击立即返回」，供 exit_ad 的 return_point_fn 使用。"""
+    if not cfg.get("return_tpl"):
+        return None
+    hits = match_template(img, cfg, cfg["return_tpl"],
+                          (0.70, 0.15, 1, 0.40), 0.70, 60)
+    return hits[0] if hits else None
 
 
 def _detect_direction_fallback(car, img, hsv):
@@ -950,4 +1089,13 @@ def annotate(img, result, cfg, picks=None):
                           (p["bx"]+p["bw"]+4, p["by"]+p["bh"]+4), (0, 255, 0), 4)
             cv2.putText(vis, str(i), (p["bx"]-4, max(0, p["by"]-10)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+    for x, y in result.get("unlock_slots", []):
+        cv2.rectangle(vis, (int(x)-40, int(y)-40), (int(x)+40, int(y)+40),
+                      (0, 0, 255), 3)
+    for x, y in result.get("empty_slots", []):
+        cv2.circle(vis, (int(x), int(y)), 18, (255, 0, 255), 2)
+    if result.get("claim"):
+        cx, cy = result["claim"]
+        cv2.putText(vis, "CLAIM", (int(cx)-40, int(cy)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7, (0, 200, 0), 2)
     return vis

@@ -14,7 +14,7 @@ import pickup_vision as pv  # noqa: E402
 import profiles as pf  # noqa: E402
 import strategy as st  # noqa: E402
 import game_detect  # noqa: E402
-from common.adb import dump_ui, find_text_node, tap  # noqa: E402
+from common.adb import dump_ui, find_text_node, key_back, tap  # noqa: E402
 from common.screen import grab  # noqa: E402
 from common.ad_flow import exit_ad, is_ad_page  # noqa: E402
 from common.notify import add_notify_args, send_notify  # noqa: E402
@@ -51,12 +51,58 @@ def watch_ad_return(serial, wait, timeout, cfg):
     def in_game(img):
         if img is None:
             return False
-        if cfg.get("game_mark"):
-            return pv.is_game(img, cfg)
-        return bool(pv.analyze(img, cfg)["cars"])
+        return pv.is_game(img, cfg)
 
     return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
-                   is_in_game=in_game, grab_fn=grab)
+                   is_in_game=in_game, grab_fn=grab,
+                   return_point_fn=(lambda img: pv.find_return_point(img, cfg))
+                   if cfg.get("return_tpl") else None)
+
+
+def dock_dismiss_popup(serial, img, cfg, args):
+    """dock 福利弹窗：默认点右上角 X 关闭（关 X 不涨进度），--claim 才点领取。"""
+    claim = close = None
+    if cfg.get("claim_tpl"):
+        hits = pv.match_template(img, cfg, cfg["claim_tpl"],
+                                 (0, 0.50, 1, 0.82), 0.70, 60)
+        claim = hits[0] if hits else None
+    if cfg.get("close_tpl"):
+        hits = pv.match_template(img, cfg, cfg["close_tpl"],
+                                 (0.75, 0.18, 1, 0.42), 0.70, 60)
+        close = hits[0] if hits else None
+    if not (claim or close):
+        return False
+    if args.claim and claim:
+        cx, cy = claim
+    elif close:
+        cx, cy = close
+    else:
+        cx, cy = min(claim[0] + 430, 1010), max(0, claim[1] - 480)
+    tap(cx, cy, serial, touch=True)
+    time.sleep(0.8)
+    return True
+
+
+def dock_wait_after_unlock(serial, args, cfg, before_count, timeout=12.0):
+    """点完螺丝后轮询：关弹窗 / 等广告 → 回对局，返回是否解锁成功。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        img = grab(serial)
+        if img is None:
+            time.sleep(0.7)
+            continue
+        if pv.detect_popups(img, cfg)[0]:
+            return False  # 复活弹窗：交给主循环停手
+        if dock_dismiss_popup(serial, img, cfg, args):
+            continue
+        if not pv.is_game(img, cfg):
+            if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
+                return False
+            continue
+        if len(pv.detect_unlock_slots(img, cfg)) < before_count:
+            return True
+        return False
+    return False
 
 
 def dismiss_popup(serial):
@@ -91,7 +137,8 @@ def np_mean_diff(a, b):
 
 
 def unlock_all_docks(serial, args, cfg):
-    unlocked = 0
+    unlocked = fails = 0
+    is_dock = cfg.get("unlock_mode") == "screw"
     for _ in range(args.max_unlock+2):
         if has_security(serial):
             if not wait_for_user(serial, args.security_timeout, cfg):
@@ -100,6 +147,16 @@ def unlock_all_docks(serial, args, cfg):
         if img is None:
             time.sleep(1)
             continue
+        if is_dock:
+            if pv.detect_popups(img, cfg)[0]:
+                print("复活弹窗，停止工具", flush=True)
+                break
+            if dock_dismiss_popup(serial, img, cfg, args):
+                continue
+            if not pv.is_game(img, cfg):
+                if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
+                    break
+                continue
         slots = pv.detect_unlock_slots(img, cfg)
         if not slots:
             break
@@ -108,15 +165,26 @@ def unlock_all_docks(serial, args, cfg):
         if args.dry_run:
             return unlocked+1
         tap(x, y, serial)
-        time.sleep(1.2)
-        confirm = pv.detect_unlock_confirm(grab(serial), cfg)
-        if confirm:
-            tap(confirm[0], confirm[1], serial, touch=True)
-            time.sleep(1.2)
-        if not watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg):
-            print("广告返回后未回到游戏界面，停止解锁", flush=True)
-            break
-        unlocked += 1
+        time.sleep(args.settle)
+        if is_dock:
+            ok = dock_wait_after_unlock(serial, args, cfg, len(slots))
+        else:
+            confirm = pv.detect_unlock_confirm(grab(serial), cfg)
+            if confirm:
+                tap(confirm[0], confirm[1], serial, touch=True)
+                time.sleep(1.2)
+            ok = watch_ad_return(serial, args.ad_wait, args.ad_timeout, cfg)
+        if ok:
+            unlocked += 1
+            fails = 0
+        else:
+            fails += 1
+            limit = getattr(args, "max_fails", 3)
+            print("解锁未成功（连续 %d/%d）" % (fails, limit), flush=True)
+            if fails >= limit:
+                break
+            key_back(serial)
+            time.sleep(args.settle)
         time.sleep(args.settle)
     return unlocked
 
@@ -176,7 +244,9 @@ def auto_run(args):
             tap(gift[0], gift[1], serial, touch=True)
             time.sleep(0.8)
             continue
-        if cfg.get("game_mark") and not pv.is_game(img, cfg):
+        if cfg.get("claim_tpl") and dock_dismiss_popup(serial, img, cfg, args):
+            continue
+        if cfg.get("detect_tpl") and not pv.is_game(img, cfg):
             time.sleep(0.5)
             continue
         ui_counter += 1
@@ -271,7 +341,7 @@ def auto_run(args):
 def main():
     # 先抓图判断游戏类型，再注册该玩法的专属参数（--profile 默认 auto）
     pre = argparse.ArgumentParser(add_help=False)
-    pre.add_argument("--profile", choices=("auto", "ring", "parking"), default="auto")
+    pre.add_argument("--profile", choices=("auto", "ring", "parking", "dock"), default="auto")
     pre.add_argument("--image")
     pre.add_argument("--device")
     known, _ = pre.parse_known_args()
@@ -285,17 +355,19 @@ def main():
         detected, info = game_detect.detect(img)
         print("自动识别游戏: %s (%s)" % (detected, game_detect.describe(info)), flush=True)
         if detected is None:
-            print("无法判断游戏类型，请用 --profile ring|parking 指定", flush=True)
+            print("无法判断游戏类型，请用 --profile ring|parking|dock 指定", flush=True)
             return
         known.profile = detected
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--profile", choices=("auto", "ring", "parking"), default="auto")
+    ap.add_argument("--profile", choices=("auto", "ring", "parking", "dock"), default="auto")
     st.base_options(ap)
     if known.profile == "ring":
         st.ring_options(ap)
-    else:
+    elif known.profile == "parking":
         st.parking_options(ap)
+    else:
+        st.dock_options(ap)
     add_notify_args(ap, "pickup", "接客工具", default_message='auto')
     args = ap.parse_args()
     args.profile = known.profile

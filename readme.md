@@ -19,7 +19,7 @@
 仓库包含两部分能力：
 
 - **AutoJS6 任务助手**：以 `main.js` 为入口，提供京东商城、京东互动游戏、京东金融（含金融互动游戏）等日常任务的图形化控制台。
-- **游戏辅助工具（`tools/`）**：通过 adb 截屏 + 图像识别辅助游戏操作，目前包含「找不同」「线卷三消」「狗狗三消」「搬砖大战」「停车场接客」「环形岛接客」「色块入槽」「沙画收集」「线条解放」「接驳位解锁」「零食/饮料识别」与「螺丝收集（识别阶段）」。
+- **游戏辅助工具（`tools/`）**：通过 adb 截屏 + 图像识别辅助游戏操作，目前包含「找不同」「线卷三消」「狗狗三消」「搬砖大战」「接客（环形岛/停车场/接驳位解锁）」「色块入槽」「沙画收集」「线条解放」「零食/饮料识别」与「螺丝收集（识别阶段）」。
 
 目前控制台提供：京东商城（京东、通用浏览领豆、启动京东互动游戏）与京东金融（省钱中心、金融互动游戏）任务。其中「通用浏览领豆」统一处理五金城、京喜自营、看病买药、国补、京东校园等面板的浏览领京豆任务：先手动打开对应任务面板，再点此按钮自动识别面板并执行。探索记录见 `outputs/EXPLORATION_SUMMARY.md`。
 
@@ -38,14 +38,11 @@ big_deal/
 │   ├── spool/            # 线卷三消：识别并自动点击
 │   ├── dogs/             # 狗狗三消：识别并自动点击
 │   ├── ants/             # 搬砖大战：像素画前沿识别与自动投放
-│   ├── parking/          # 停车场接客（旧实现）：识别、解锁接驳位并自动接客
-│   ├── ring/             # 环形岛接客（旧实现）：识别接驳区车色并自动接客
-│   ├── pickup/           # 接客工具（合并实现）：--profile ring/parking 共用视觉与流程
+│   ├── pickup/           # 接客工具：--profile ring/parking/dock 共用视觉与流程
 │   ├── slots/            # 色块入槽：第一排选色块、看广告解锁、自动点击
 │   ├── sand/             # 沙画收集：看广告解锁槽位、批量选不重复色桶打通单关
 │   ├── snacks/           # 零食/饮料识别标注 + 固定顺序自动点击（支持多轮）
 │   ├── screws/           # 螺丝收集：识别未遮挡螺丝与收集箱 + 自动解锁箱子
-│   ├── dock/             # 接驳位解锁：识别「解锁」按钮 → 看广告 → 回对局解锁
 │   ├── panda_browse/     # 熊猫乐园浏览任务自动化（固定停留后返回）
 │   ├── common/           # 共用模块：notify.py 统一各工具的手机状态栏通知
 │   └── requirements.txt  # 各工具共用的 Python 依赖
@@ -69,15 +66,16 @@ conda activate big_deal
 python -m pip install -r tools/requirements.txt
 ```
 
-**接客工具（合并实现）**：**默认自动判断游戏类型**（用 ring 独有底部按钮 + parking 独有顶部队列，不依赖会随游戏进程变化的接驳位状态），无需指定 `--profile`；环形岛 / 停车场共用视觉与决策流程，两玩法都不判断队首乘客，统一按接驳区已有颜色选车；必要时可手动 `--profile ring|parking`。旧 `ring/`、`parking/` 工具不受影响。回测可直接用截图：
+**接客工具**：**默认自动判断游戏类型**（左上角按钮模板：ring 白底双竖线 / dock 蓝底双竖线 / parking 绿色齿轮；底部按钮与顶部队列兜底，不依赖会随游戏进程变化的接驳位状态），无需指定 `--profile`；环形岛 / 停车场 / 螺丝接驳位共用视觉与决策流程，统一按接驳区已有颜色选车（可开出、不撞色、批内不重色）。dock 玩法额外支持开局螺丝解锁按钮（看广告解锁，福利弹窗默认点 X；复活弹窗立即停手），解锁后继续自动接客；必要时可手动 `--profile ring|parking|dock`。回测可直接用截图：
 
 ```bash
-tools/pickup/quick.sh --once --image outputs/ring/ring_capture.png    # 自动识别为 ring
-tools/pickup/quick.sh --once --image outputs/parking/park_capture.png # 自动识别为 parking
-tools/pickup/quick.sh --image outputs/parking/park_capture.png --allow-tilted --dry-run
+tools/pickup/quick.sh --once --image outputs/pickup/ring/shot_live.png              # 自动识别为 ring
+tools/pickup/quick.sh --once --image outputs/pickup/parking/parking_current.png     # 自动识别为 parking
+tools/pickup/quick.sh --once --image outputs/pickup/dock/dock_regress_01.png        # 自动识别为 dock
+tools/pickup/quick.sh --profile dock --image outputs/pickup/dock/dock_regress_01.png --dry-run
 ```
 
-输出在 `outputs/pickup/<profile>/`。
+产物与历史回测图片都在 `outputs/pickup/<profile>/`。
 
 抓图、标注图、调试 JSON 等所有运行产物与中间文件统一放在 `outputs/<工具名>/`（已 gitignore），不要写到仓库根目录、`tools/` 源码目录或 `/tmp`。以上环境、产物目录等仓库级约定的完整说明见根目录 `AGENTS.md`，它是所有 AI 编码助手与开发者共同遵守的单一事实来源。
 
@@ -115,32 +113,17 @@ tools/dogs/quick.sh                 # 默认自动点击（--once 只标注）
 tools/dogs/quick.sh --auto --batch-size 3 --batch-gap 0.35  # 每批最多 3 只可入大狗窝的不重复候选狗，依次点击
 ```
 
-**停车场接客**（先看广告解锁全部接驳位，再自动接客；遇倾斜/8 方向关卡只解锁不自动打，剩 1 空位也停手交还）：
+**接客玩法参数**（通过 `pickup` 的 `--profile` 选择；不传则由左上角按钮自动识别）：
 
 ```bash
-tools/parking/quick.sh --dry-run                              # 试运行，只演示一步决策
-tools/parking/quick.sh --no-unlock --no-notify --max-clicks N # 续跑：不解锁、不通知、限 N 步
-tools/parking/quick.sh --allow-tilted                         # 显式开启：倾斜关卡也自动接客
-tools/parking/quick.sh                                        # 默认：解锁全部 + 打通单关 + 通知
-```
-
-**环形岛接客**（与停车场接客类似，但乘客在环形岛上旋转；一次识别选一批「颜色不在接驳区且批内不重色」的车依次点击，全占用时随机出车；空位 ≤1 且无新颜色车时提前结束）：
-
-```bash
-tools/ring/quick.sh --once                                    # 只识别一次，输出 outputs/ring/ring_annotated.png
-tools/ring/quick.sh --dry-run                                 # 试运行，演示解锁与批量选车但不真点
-tools/ring/quick.sh --batch-size 3 --batch-gap 0.35            # 每批最多 3 辆不重色车，批内间隔 0.35s（默认）
-tools/ring/quick.sh --no-unlock --no-notify --max-clicks N     # 续跑：不解锁、不通知、限 N 步
-tools/ring/quick.sh                                           # 默认：解锁全部 + 自动接客 + 通知
-```
-
-**接驳位解锁**（螺丝/叉车类消除：顶部槽位带「解锁」按钮，点它看广告后该位解锁；福利弹窗点 X 关掉）：
-
-```bash
-tools/dock/quick.sh --once            # 只识别一次，输出 outputs/dock/dock_annotated.png
-tools/dock/quick.sh --dry-run         # 试运行，只演示第一步
-tools/dock/quick.sh --max-unlock 3    # 默认自动解锁，直到没有「解锁」按钮
-tools/dock/quick.sh --ad-wait 18      # 广告落地页倒计时更长时调大
+# ring：环形岛接客，乘客在环形岛上旋转；一次一批不重色车
+tools/pickup/quick.sh --profile ring --batch-size 3 --batch-gap 0.35
+# parking：停车场接客，遇倾斜/8 方向关卡只解锁不自动打；--allow-rotary 可豁免
+tools/pickup/quick.sh --profile parking --allow-rotary
+# dock：螺丝接驳位解锁 + 接客；福利弹窗默认点 X，复活弹窗立即停手
+tools/pickup/quick.sh --profile dock --max-unlock 3 --ad-wait 18
+# 通用：续跑不解锁、不通知、限步数
+tools/pickup/quick.sh --no-unlock --no-notify --max-clicks N
 ```
 
 **色块入槽**（点底部第一排中颜色不在槽位的色块，全占用则随机点一个；看广告解锁左右槽位）：
@@ -197,7 +180,7 @@ tools/panda_browse/quick.sh                     # 默认：完成所有待办浏
 
 自动打开任务面板，逐个点击「去浏览」，固定停留后返回；「要离开了吗？」确认弹窗会自动关闭。浮窗方案已弃用（各场馆浮窗形态不一）。
 
-弹窗处理：助力礼包自动点 × 关闭；**复活/通关弹窗最高优先级立即结束、不做任何操作**；解锁确认框自动点「使用」看广告；结算弹窗（挑战失败/成功）立即停止。完整参数见 `tools/ring/quick.sh --help` / `tools/slots/quick.sh --help` / `tools/sand/quick.sh --help`。
+弹窗处理：助力礼包自动点 × 关闭；**复活/通关弹窗最高优先级立即结束、不做任何操作**；解锁确认框自动点「使用」看广告；结算弹窗（挑战失败/成功）立即停止。完整参数见 `tools/pickup/quick.sh --help` / `tools/slots/quick.sh --help` / `tools/sand/quick.sh --help`。
 
 完整参数与算法说明见各工具目录：
 
@@ -205,8 +188,7 @@ tools/panda_browse/quick.sh                     # 默认：完成所有待办浏
 - `tools/lines/quick.sh --help` — 线条解放（网格识别、箭头判定、当前可点击集合与自动点击参数）
 - `tools/spool/README.md` — 线卷三消
 - `tools/dogs/README.md` — 狗狗三消
-- `tools/parking/PLAN.md` — 停车场接客（方案、规则与实现说明）
-- `tools/ring/` — 环形岛接客（`ring_vision.py` 识别、`ring_auto.py` 决策，参数见 `quick.sh --help`）
+- `tools/pickup/` — 接客三玩法（视觉识别、解锁、决策与停手规则）
 - `tools/slots/PLAN.md` — 色块入槽（方案、实机结论与识别参数）
 - `tools/sand/PLAN.md` — 沙画收集（方案、关卡差异、批量选桶规则与终止弹窗模板）
 - `tools/snacks/PLAN.md` — 零食/饮料识别标注、固定顺序自动点击与多轮参数（`--rounds`）

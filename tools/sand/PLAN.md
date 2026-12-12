@@ -24,7 +24,7 @@
 
 ## 二、实机探索结论
 
-截图基准：`outputs/sand_observe_001.png`（1080×2400）、`sand_observe_unlock_dialog.png`、`sand_observe_bucket_tapped.png`、`sand_observe_back.png`。
+截图基准：`outputs/sand/sand_observe_001.png`（1080×2400）、`sand_observe_unlock_dialog.png`、`sand_observe_bucket_tapped.png`、`sand_observe_back.png`。
 
 ### 画面结构（1080×2400）
 
@@ -40,7 +40,7 @@
 ### 受控实验（已做）
 
 1. 点加号 `(197,1325)` → 弹出「解锁槽位」弹窗：紫色桶图标 +1、文案「传送带上增加一个槽位」、绿色 **「免费使用」** 按钮（中心约 `(543,1515)`）、右上角红色 X（约 `(944,600~665)`，本轮未成功点中，实施时需模板精确标定）。
-2. 点「免费使用」→ 跳京东广告页；控件树有 `text="点击立即返回"`，bounds `[880,663][1045,698]`，`clickable=false`，用 `input touchscreen tap` 点击有效（与 ring/slots 经验一致）。
+2. 点「免费使用」→ 跳京东广告页；控件树有 `text="点击立即返回"`，bounds `[880,663][1045,698]`，`clickable=false`，用 `input touchscreen tap` 点击有效（与其他工具经验一致）。
 3. 返回后槽位计数 `0/6` → **`0/7`**，解锁成功；加号仍在，可继续解锁。
 4. 点第一排桶 `(120,1490)` → 桶消失、下一排上移补位，画板得分/连击，槽位计数短暂 `1/7` 后归零（桶被处理后释放）。
 5. 再点白桶 `(730,1490)` → 同样流程；槽位行中央短暂出现带数字的彩色圆形（青 `197`、白 `725`），是「正在处理的桶」，不是稳定占用。

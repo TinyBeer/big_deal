@@ -104,10 +104,18 @@ def exit_ad(serial, *, ad_wait=0.0, ad_timeout=30.0,
             print("广告退出：文案未消失或等待超时，按返回键兜底", flush=True)
             press_back()
 
-    # 游戏判据只做事后校验，不参与退出流程
+    # 游戏判据只做事后校验，不参与退出流程。刚点完返回时画面可能还在过渡
+    # （遮罩未散、按钮未渲染），先重试几帧再决定是否按返回键，避免误伤。
     if is_in_game is not None and grab_fn is not None:
-        img = grab_fn(serial)
-        if img is None or not is_in_game(img):
+        in_game = False
+        for attempt in range(4):
+            img = grab_fn(serial)
+            if img is not None and is_in_game(img):
+                in_game = True
+                break
+            if attempt < 3:
+                time.sleep(0.8)
+        if not in_game:
             print("广告返回后未在游戏界面，再按一次返回键", flush=True)
             if can_back():
                 press_back()

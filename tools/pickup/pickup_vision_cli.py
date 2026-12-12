@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--profile", choices=("auto", "ring", "parking"), default="auto",
+    ap.add_argument("--profile", choices=("auto", "ring", "parking", "dock"), default="auto",
                     help="默认 auto：工具自行判断游戏类型")
     ap.add_argument("--image")
     ap.add_argument("--device")
@@ -36,7 +36,7 @@ def main():
         detected, info = game_detect.detect(img)
         print("自动识别游戏: %s (%s)" % (detected, game_detect.describe(info)), flush=True)
         if detected is None:
-            print("无法判断游戏类型，请用 --profile ring|parking 指定", flush=True)
+            print("无法判断游戏类型，请用 --profile ring|parking|dock 指定", flush=True)
             return
         args.profile = detected
     cfg = pf.get(args.profile)
@@ -59,6 +59,9 @@ def main():
         "tilt": res["tilt"],
         "is_game": res["is_game"],
     }
+    if args.profile == "dock":
+        summary["unlock_buttons"] = len(res["unlock_slots"])
+        summary["popup"] = res["popup"]
     print(json.dumps(summary, ensure_ascii=False))
     output = args.output or os.path.join(
         ROOT, "outputs", "pickup", args.profile,
