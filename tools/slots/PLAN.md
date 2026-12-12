@@ -18,7 +18,7 @@
 
 ## 二、实机探索结论（2026-11-22）
 
-截图基准：`outputs/shot_explore.png`（1080×2400）。
+截图基准：`outputs/slots/shot_explore.png`（1080×2400）。
 
 ### 画面结构
 
@@ -36,7 +36,7 @@
 2. 点粉色 29 @(150,1900)：第一排整体左移补位；槽位短暂出现粉色 20，约 4~6 秒后清除，棋盘底部对应粉色 dangling 块被收走 → **槽位状态是动态的，必须等画面稳定再判定**。
 3. 点绿色 32 @(150,1900)（槽位已有绿色 22）：**没有合并**，而是新开一个绿色槽（32 与 22 并存）→ 印证「同色已在槽中就别再点」的规则。
 4. 点左侧「解锁」@(110,1500)：直接跳京东广告信息流（无确认框）。控件树含 `text="点击立即返回"`，bounds `[880,663][1045,698]`；点击后回到游戏，**左侧解锁按钮消失**（解锁成功）。右侧仍可再解锁一次。
-5. 后续出现复活弹窗（`outputs/shot_revive.png`）：顶部「关卡已完成: 27.0%」+ 提示「放置栏已满」，弹窗标题为橙底黄色「复活」，下方绿色「复活」广告按钮 + 红色 ×，文案「复活后将增加槽位」。用户要求此时**立即停手、不点任何东西**。
+5. 后续出现复活弹窗（`outputs/slots/shot_revive.png`）：顶部「关卡已完成: 27.0%」+ 提示「放置栏已满」，弹窗标题为橙底黄色「复活」，下方绿色「复活」广告按钮 + 红色 ×，文案「复活后将增加槽位」。用户要求此时**立即停手、不点任何东西**。
 
 ### 颜色阈值 → 已由马赛克拼图标定为完整颜色池（见第六节）
 
@@ -46,10 +46,10 @@
 
 ## 三、可行性结论
 
-**可行，且比 parking/ring 更简单。** 色块是固定网格里的纯色圆角矩形，不需要车辆箭头、OBB、等距投影或阻挡射线判定；感知层只做「第一排色块颜色 + 槽位占用颜色 + 解锁按钮 + 复活弹窗」。
+**可行，且比接客类游戏更简单。** 色块是固定网格里的纯色圆角矩形，不需要车辆箭头、OBB、等距投影或阻挡射线判定；感知层只做「第一排色块颜色 + 槽位占用颜色 + 解锁按钮 + 复活弹窗」。
 
-- 广告解锁、返回游戏、安全验证暂停、点击/等待/通知等执行层逻辑，**可直接照搬 `tools/ring/ring_auto.py`**（`dump_ui` / `find_text_node` / `watch_ad_return` / `wait_for_user` / `wait_stable` / `notify_phone`，`unlock_all_docks` 稍作适配）。
-- `grab` / `hue_name` / 连通域检测 / 模板匹配 / `annotate` 可照搬 `tools/ring/ring_vision.py` 的结构。
+- 广告解锁、返回游戏、安全验证暂停、点击/等待/通知等执行层逻辑，可复用 `tools/common/` 的公共模块，并参考 `tools/pickup/pickup_auto.py` 的流程组织（`dump_ui` / `find_text_node` / `watch_ad_return` / `wait_for_user` / `wait_stable` / `notify`，`unlock_all_docks` 稍作适配）。
+- `grab` / 颜色分类 / 连通域检测 / 模板匹配 / `annotate` 可参考 `tools/pickup/pickup_vision.py` 的结构。
 - 新增工作集中在：**两组 ROI 的色块检测、解锁按钮模板、决策循环**。
 
 风险不在可行性，而在「动画期间抓图」和「复活模板是否通用」。
@@ -81,10 +81,10 @@ outputs/slots/
 
 ## 五、感知层方案
 
-1. **抓图**：`adb exec-out screencap -p`，与 ring 一致；比例化坐标以 1080×2400 为基准。
+1. **抓图**：`adb exec-out screencap -p`，与其他截图类工具一致；比例化坐标以 1080×2400 为基准。
 2. **第一排检测** `detect_first_row(img)`
    - ROI：`y=1810~2000`，全宽；HSV `S>90 & V>90`，闭运算后连通域。
-   - 过滤 `area>1500, 120<w<240, 90<h<190`；取质心 + 中位色相，用 `ring_vision.hue_name` 映射为 粉/蓝/红/绿/黄/青/深红；近黑归 `black`。
+   - 过滤 `area>1500, 120<w<240, 90<h<190`；取质心 + 中位色相，用本工具的 `hue_name` 映射为 粉/蓝/红/绿/黄/青/深红；近黑归 `black`。
    - 按 x 排序，返回 `{x, y, box, color}`。抓不到时视为动画中，等待重试。
 3. **槽位检测** `detect_slots(img)`
    - ROI：`y=1610~1760`，按 5 个 x 窗口（中心 103/310/517/724/931，半宽 100）切分。
@@ -94,7 +94,7 @@ outputs/slots/
    - 左/右两个固定搜索区，用 `unlock.png` 做 `TM_CCOEFF_NORMED`，阈值 0.85，NMS 去重。
    - 实测解锁后对应按钮消失，因此可循环「找第一个 → 点 → 看广告返回 → 再找」直到没有。
 5. **复活弹窗** `detect_revive_dialog(img)`：用本游戏模板 `tools/slots/templates/revive_banner.png`（从实机截图裁 y=650..730 / x=435..650，橙底黄色「复活」标题），阈值 0.8。实测本图自匹配 **1.000**，普通关卡画面最高 **0.543**（ring 紫模板 0.316、dogs 橙模板 0.386），区分度足够。
-6. **胜利界面** `detect_victory_dialog(img)`：用本游戏模板 `tools/slots/templates/victory_banner.png`（从 `outputs/shot_victory.png` 裁 y=510..690 / x=195..885，橙底黄字「挑战成功」标题；与复活横幅同美术风格但文字不同），阈值 0.8。实测胜利图自匹配 **1.000**，普通关卡 0.216、复活弹窗 0.213，互不误判。用户定稿：命中立即停手、不做任何点击。
+6. **胜利界面** `detect_victory_dialog(img)`：用本游戏模板 `tools/slots/templates/victory_banner.png`（从 `outputs/slots/shot_victory.png` 裁 y=510..690 / x=195..885，橙底黄字「挑战成功」标题；与复活横幅同美术风格但文字不同），阈值 0.8。实测胜利图自匹配 **1.000**，普通关卡 0.216、复活弹窗 0.213，互不误判。用户定稿：命中立即停手、不做任何点击。
 
 复活与胜利统一为终止状态：`slots_auto.guard_terminal()` 在每个抓图点优先检测两者之一，命中抛 `TerminalState`，由主循环捕获后停止任务（不做点击/关弹窗）。
 6. **其它弹窗**：先复用 ring 的「助力礼包」× 检测（且必须先排除解锁确认框/复活弹窗）；未识别的浮层一律停止并通知，避免对着弹窗盲点。
@@ -127,7 +127,7 @@ outputs/slots/
 - 连续 5 次点击后第一排无变化 → 停止（避免对着动画/浮层空点）。
 - 近期点击过的坐标 2 秒内不重复选（防同一位置连点）。
 - `--max-clicks` / `--max-seconds` 到限停止；`Ctrl+C` 可随时中断。
-- 结束手机通知复用 `ring_auto.notify_phone`（标题「色块入槽」）。
+- 结束手机通知复用 `tools/common/notify.py` 的 `send_notify`（标题「色块入槽」）。
 
 ### 尚待确认（不阻塞方案评审）
 
@@ -213,7 +213,7 @@ outputs/slots/
 
 ```bash
 tools/slots/palette_calibrate.py --device <serial>            # 实时抓图标定
-tools/slots/palette_calibrate.py --image outputs/shot_mosaic_recheck.png  # 用截图标定
+tools/slots/palette_calibrate.py --image outputs/slots/shot_mosaic_recheck.png  # 用截图标定
 # 换关卡网格对不齐时用 --ox/--oy 微调格心偏移（默认 6/16，使 x≡16 mod 20）
 ```
 
@@ -221,7 +221,7 @@ tools/slots/palette_calibrate.py --image outputs/shot_mosaic_recheck.png  # 用�
 
 初版 ROI=(74,128,459,646) + 格心偏移(22,28) 使采样起点=(96,156)，只采 **18×25=450 格**，漏掉最左/最右列与顶行。**玫红 `#ED2A42`（H176 S210 V237）恰好分布在右边缘 x=416~456，被整块漏掉**，导致初版色板只有 12 色。
 
-修复：ROI 扩为 (70,120,466,652)、偏移改为(6,16)，覆盖完整 **20×26=520 格**（x=76~456 / y=136~636，相位 x≡16 落在格心）。K=13 起玫红稳定成簇，最终 K=14 定稿 **14 独立色**。用 `outputs/mosaic_cluster16.png` 聚类可视化 + 高频纯色直方图确认玫红是真实色块（n≈4270px），而非描边。粉白 `#DED8D9`(H175 S7) 是粉色高光，标记为 `is_solid_block=false`，不计入独立色。
+修复：ROI 扩为 (70,120,466,652)、偏移改为(6,16)，覆盖完整 **20×26=520 格**（x=76~456 / y=136~636，相位 x≡16 落在格心）。K=13 起玫红稳定成簇，最终 K=14 定稿 **14 独立色**。用 `outputs/slots/mosaic_cluster16.png` 聚类可视化 + 高频纯色直方图确认玫红是真实色块（n≈4270px），而非描边。粉白 `#DED8D9`(H175 S7) 是粉色高光，标记为 `is_solid_block=false`，不计入独立色。
 
 ### 标定出的 14 色 + 橙粉色板（权威，见 palette.json）
 
@@ -267,9 +267,9 @@ tools/slots/palette_calibrate.py --image outputs/shot_mosaic_recheck.png  # 用�
 3. `calibrate()` 默认自动检测 ROI + 自动相位，仅显式传 `--ox/--oy` 时覆盖；输出新增 `board_roi`、`cell_offset` 字段。
 4. 命令行 `--ox/--oy` 默认值改为 `None`（自动）。
 
-**重新标定结果**：`outputs/slots_full_145403.png` → ROI `(166,267,921,1297)`，格心偏移 `(12,8)`，38×51 网格共 **1887 格**（旧 520）。16 类颜色池：`近黑#1A121F / 浅紫#B7A1D7 / 白#E9E9E9 / 深灰#73717A / 橙红#FA5D3C / 深蓝#195095 / 青#49FFF3 / 褐红#A76B62 / 黄#FFF916 / 粉#FF7DC0 / 浅橙#FFBB9A / 深紫#420096 / 紫#7400FF / 深橙红#914221 / 蓝#3286FF / 绿#6AF140`。此前漏采的深蓝、深紫、褐红、浅橙全部纳入。
+**重新标定结果**：`outputs/slots/slots_full_145403.png` → ROI `(166,267,921,1297)`，格心偏移 `(12,8)`，38×51 网格共 **1887 格**（旧 520）。16 类颜色池：`近黑#1A121F / 浅紫#B7A1D7 / 白#E9E9E9 / 深灰#73717A / 橙红#FA5D3C / 深蓝#195095 / 青#49FFF3 / 褐红#A76B62 / 黄#FFF916 / 粉#FF7DC0 / 浅橙#FFBB9A / 深紫#420096 / 紫#7400FF / 深橙红#914221 / 蓝#3286FF / 绿#6AF140`。此前漏采的深蓝、深紫、褐红、浅橙全部纳入。
 
-**验证**：1887 格逐格跑 `hue_name` → 14 类分布、0 个 `unknown`；采样覆盖图 `outputs/mosaic_recalibrated_coverage.png` 红点全部落在格心。
+**验证**：1887 格逐格跑 `hue_name` → 14 类分布、0 个 `unknown`；采样覆盖图 `outputs/slots/mosaic_recalibrated_coverage.png` 红点全部落在格心。
 
 ---
 

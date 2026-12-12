@@ -15,9 +15,9 @@
 - 所有运行产物与中间文件（原始抓图、标注图、dry-run 图、调试 JSON、实验对照图等）统一写入项目根目录 `outputs/<工具名>/` 对应子目录；该目录已在 `.gitignore` 中忽略，不提交到仓库
 - 禁止把中间文件写在仓库根目录、`tools/<工具名>/` 源码目录或 `/tmp`（`/tmp` 是小容量 tmpfs，不适合放大图）
 - 命名约定：
-  - 原始抓图：`<工具名>_capture.png`，例如 `outputs/ring/ring_capture.png`、`outputs/parking/park_capture.png`
+  - 原始抓图：`<工具名>_capture.png`，例如 `outputs/pickup/ring/ring_capture.png`、`outputs/pickup/parking/park_capture.png`
   - 标注结果：`<工具名>_annotated.png`；试运行图：`<工具名>_dryrun.png`；调试摘要：`<工具名>_debug.json`
-  - 对照/实验产物：放对应工具目录，并在文件名中注明来源与用途，例如 `outputs/ring/ring_annotated_by_parking.png`
+  - 对照/实验产物：放对应工具目录，并在文件名中注明来源与用途，例如 `outputs/pickup/ring/ring_annotated_by_parking.png`
 - 目录由 `tools/common/shell_runtime.sh` 的 `tool_ensure_outputs <工具名>` 创建；手动保存截图或调试数据时先 `mkdir -p outputs/<工具名>`
 - adb 抓图的标准命令：`adb exec-out screencap -p > outputs/<工具名>/<工具名>_capture.png`
 

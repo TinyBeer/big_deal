@@ -37,7 +37,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
 from common.adb import find_text
 from common.adb import tap as adb_tap
-from common.ad_flow import exit_ad, is_ad_page
+from common.ad_flow import exit_ad
 from common.notify import add_notify_args, send_notify, notify_phone  # noqa: E402
 from common.screen import grab as adb_grab
 
@@ -298,6 +298,40 @@ def grab(serial=None):
     return adb_grab(serial, check=True)
 
 
+GAME_MARK_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "templates", "game_mark.png")
+
+
+def is_game(img, threshold=0.75, dim_ratio=0.75):
+    """左上角黄色齿轮设置按钮命中即在对局；亮度校验排除弹窗黑幕误匹配。
+
+    与 ring/dock 的 game_mark 同思路：广告页、复活页、结算页都没有这枚按钮。
+    旧版用「analyze 命中任意线卷」判对局，广告页商品图常被误检成线卷。
+    """
+    tpl = cv2.imread(GAME_MARK_TEMPLATE)
+    if tpl is None or img is None:
+        return False
+    h, w = img.shape[:2]
+    scale = w / 1080.0
+    if abs(scale - 1.0) > 0.01:
+        tpl = cv2.resize(tpl, None, fx=scale, fy=scale,
+                         interpolation=cv2.INTER_AREA)
+    x0, y0, x1, y1 = 0, 0, int(0.15 * w), int(0.12 * h)
+    search = img[y0:y1, x0:x1]
+    if search.size == 0 or tpl.shape[0] > search.shape[0] or tpl.shape[1] > search.shape[1]:
+        return False
+    tpl_v = float(cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)[:, :, 2].mean())
+    res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
+    for y, x in zip(*np.where(res >= threshold)):
+        bx, by = x + x0, y + y0
+        patch = img[by:by + tpl.shape[0], bx:bx + tpl.shape[1]]
+        if patch.shape[:2] != tpl.shape[:2]:
+            continue
+        if float(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[:, :, 2].mean()) >= tpl_v * dim_ratio:
+            return True
+    return False
+
+
 REVIVE_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "templates", "revive_banner.png")
 
@@ -452,17 +486,29 @@ def detect_top_boards(img, small=None, min_area=8000):
 
 
 def group_by_board(spools, img):
-    """按线卷周围的挡板底色分组：挡板是半透明色块，色相可区分。"""
+    """按线卷周围的挡板底色分组：挡板是半透明色块，色相可区分。
+
+    只在线卷周围 r=58 的小窗口取环带像素；旧版每个线卷都算一张全屏
+    距离图（1080×2400），十几个线卷就是几千万次运算，是每轮最大 CPU 开销。
+    """
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     scale = img.shape[1] / 1080.0
-    yy, xx = np.ogrid[:img.shape[0], :img.shape[1]]
+    h, w = img.shape[:2]
+    r_in, r_out = 44 * scale, 58 * scale
+    rr = int(r_out) + 1
     groups = {}
     for s in spools:
-        x, y = s["x"], s["y"]
+        x, y = int(s["x"]), int(s["y"])
+        x0, x1 = max(0, x - rr), min(w, x + rr + 1)
+        y0, y1 = max(0, y - rr), min(h, y + rr + 1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        patch = hsv[y0:y1, x0:x1]
+        yy, xx = np.ogrid[y0:y1, x0:x1]
         r2 = (xx - x) ** 2 + (yy - y) ** 2
-        ring = ((r2 >= (44 * scale) ** 2) & (r2 <= (58 * scale) ** 2) &
-                (hsv[:, :, 1] > 10) & (hsv[:, :, 2] > 120))
-        hues = hsv[:, :, 0][ring]
+        ring = ((r2 >= r_in * r_in) & (r2 <= r_out * r_out) &
+                (patch[:, :, 1] > 10) & (patch[:, :, 2] > 120))
+        hues = patch[:, :, 0][ring]
         key = int(np.median(hues) // 15) * 15 if hues.size else -1
         groups.setdefault(key, []).append(s)
 
@@ -560,22 +606,15 @@ def wait_for_user(serial, timeout):
         img = grab(serial)
         if has_modal(img):
             continue
-        big, small, _ = analyze(img)
-        if big or small:
+        if is_game(img):
             return True
     return False
 
 
 def watch_ad_return(serial, wait, timeout):
     """等广告播完并回到对局，复用统一广告退出流程。"""
-    def in_game(img):
-        if img is None:
-            return False
-        big, small, _ = analyze(img)
-        return bool(big or small)
-
     return exit_ad(serial, ad_wait=wait, ad_timeout=timeout,
-                   is_in_game=in_game, grab_fn=grab)
+                   is_in_game=is_game, grab_fn=grab)
 
 
 def revive_by_ad(serial, x_ratio, y_ratio, wait, timeout):
@@ -598,15 +637,17 @@ def auto_run(args):
     started = time.time()
 
     while clicks < args.max_clicks and time.time() - started < args.max_seconds:
-        if is_ad_page(serial):
-            print("广告页：等待返回 ...", flush=True)
+        img = grab(serial)
+        # is_game 命中即在对局（设置按钮只在游戏界面出现），不必每轮再 dump
+        # 控件树查广告文案——那是一次 uiautomator dump，耗时远超视觉判据。
+        if not is_game(img):
+            print("非对局界面：等待返回 ...", flush=True)
             ok = watch_ad_return(serial, args.revive_wait, args.revive_timeout)
             if not ok:
                 print("广告返回后未回到游戏界面，停止", flush=True)
                 break
             time.sleep(args.revive_settle)
             continue
-        img = grab(serial)
         if detect_revive_dialog(img, args.revive_threshold):
             print("stop: 检测到复活页面，立即停止（保留现场）", flush=True)
             break
