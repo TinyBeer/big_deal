@@ -18,7 +18,7 @@ bash tools/run.sh list               # 列出全部可用工具
 | 目录 | 用途 | 入口 |
 |------|------|------|
 | `find-diff/` | 找不同（找茬）差异检测与标注 | `tools/find-diff/quick.sh` |
-| `spool/` | 三消「线卷」识别、标注与自动点击：有目标色时一次识别批量点最多 3 个候选（`--batch-size`/`--batch-gap`）；解锁挡板时只点 1 个；检测到复活页面立即停止 | `tools/spool/quick.sh` |
+| `spool/` | 三消「线卷」识别、标注与自动点击：顶部收集杆按颜色剩余空位数（容量 3，满了消失）限制每色本批点击数，批次数默认不限（`--batch-size` 可封顶、`--no-slot-limit` 可关闭空位限制）；解锁挡板时只点 1 个；检测到复活页面立即停止 | `tools/spool/quick.sh` |
 | `lines/` | 线条解放：自动检测网格并还原每条折线箭头，找出**当前所有可点击**线条，在外围标注编号与识别出的方向（不遮挡箭头），输出 JSON；默认每轮等画面稳定后全量识别当前所有可移除线条（首轮锁定网格 lattice，避免逐轮漂移；误点时游戏闪红的线条也计入遮挡，图判定后再用当前截图逐像素复核射线），依次点击后重新识别循环；复活页与爱心在识别时检查，减少即停手；`--batch-size`/`--gap`/`--batch-wait` 控制每批条数与节奏，`--max-clicks`/`--max-seconds` 为上限；`--click-log` 可把每次点击写入 `outputs/lines/lines_clicks.jsonl`（默认关闭），`--steps` 可额外输出顺序规划 | `tools/lines/quick.sh`（默认自动点击，`--once` 只标注） |
 | `dogs/` | 狗狗三消识别、标注与自动点击：一次识别选最多 3 只能进大狗窝且不重复品种的出口狗依次点击（`--batch-size`/`--batch-gap`）；无大狗窝目标时随机单只送小狗窝 | `tools/dogs/quick.sh`（默认 `--auto`，`--once` 只标注） |
 | `pickup/` | 接客工具（三玩法统一）：**默认自动判断游戏类型**（左上角按钮模板：ring 白底双竖线 / dock 蓝底双竖线 / parking 绿色齿轮；底部 game_mark 与顶部队列兜底），无需指定 `--profile`；三种玩法统一按接驳区已有颜色选车（可开出、不撞色、批内不重色），差异只在批量大小与旋转圆盘停手（parking 开局检测到旋转圆盘关卡立即停，`--allow-rotary` 可豁免）；dock 玩法额外支持开局螺丝解锁按钮（`--max-unlock`/`--max-fails`/`--claim`），福利弹窗默认点 X；必要时可 `--profile ring\|parking\|dock` 手动指定 | `tools/pickup/quick.sh`（`--once`/`--image` 可回测） |

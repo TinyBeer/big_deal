@@ -14,15 +14,19 @@
   置灰/锁定的大线卷无法读出颜色，会被单独列出并跳过。
   中间最长的白色线卷是暂存区，不作为目标；没有目标色可点时，自动模式会点其他
   顶层线卷把它送进暂存区。暂存区存满即失败，不会因同色自动消除；顶部刷新出
-  对应颜色的空线卷时才会从暂存区移走 3 个。有目标色可点时一次识别批量点最多
-  --batch-size 个候选（批内间隔 --batch-gap），整批点完才重新截图；没有目标色、
+  对应颜色的空线卷时才会从暂存区移走 3 个。有目标色可点时一次识别把可点的都点掉
+  （默认 --batch-size 0 不限；批内间隔 --batch-gap），每色点击数不超过该色顶部收集杆的
+  剩余空位数（容量 3，满了消失；标注为 E1/E2/E3），避免多点的线卷溢出到暂存区；
+  --no-slot-limit 可关掉每色空位限制，--batch-size 设正数可给整批再加封顶。整批点完才重新截图；没有目标色、
   需要点其他线卷释放挡板时只允许单次点击，等画面变化后重新决策。优先清掉剩余
   线卷最少的挡板；释放挡板后下一轮会优先恢复消除。挡板按线卷周围的半透明
   底色分组，消除和释放都优先选所在挡板剩余线卷更少的位置。
-  检测到「复活」页面会立即停止，不做任何点击（批量点击中途也会复查）；其他暗色
-  失败/弹窗页面仍可自动点「获得」看广告复活，复活后多等一会儿，靠「点击立即
-  返回」控件回游戏。消除之前先看广告解锁锁定的线卷槽。遇到京东安全验证会暂停
-  等用户手动完成，--security-timeout 控制最长等待时间，--no-revive 可关闭这类复活。
+  整批点完才重新截图；批内连续点击，不做任何截图/弹窗检测（抓一次全屏约 1.3s，
+  会拖慢连点），点击是否生效留到下一轮开头复用那轮的截图统一确认。检测到「复活」
+  页面会立即停止，不做任何点击（每轮开头都查）；其他暗色失败/弹窗页面仍可自动点
+  「获得」看广告复活，复活后多等一会儿，靠「点击立即返回」控件回游戏。消除之前
+  先看广告解锁锁定的线卷槽。遇到京东安全验证会暂停等用户手动完成，--security-timeout
+  控制最长等待时间，--no-revive 可关闭这类复活。
 """
 
 import argparse
@@ -57,6 +61,9 @@ COLORS = {
 # 区域按屏幕比例定义，便于适配不同分辨率
 BIG_BAND = (0.00, 0.385, 1.00, 0.42)  # 顶部大线卷横条（避开下方连成一片的底座）
 BOARD_BAND = (0.04, 0.50, 0.96, 0.93)  # 下方小线卷棋盘
+SLOT_CAPACITY = 3  # 每根收集杆最多缠绕 3 个线卷，满了就消失
+# 缠绕段占杆可用长度的比例 -> 已放线卷数（反过来即剩余空位）
+WOUND_RATIO_STEPS = (0.15, 0.50, 0.85)  # <0.15=0个, <0.5=1个, <0.85=2个, 否则=3个
 
 
 def hue_name(h, v=255):
@@ -146,6 +153,53 @@ def detect_big_spools(img, hsv):
     return sorted(unique, key=lambda s: s["x"])
 
 
+def measure_slot_empty(big, img, hsv):
+    """估算单根收集杆的剩余空位数（0~SLOT_CAPACITY）。
+
+    原理：杆中央是裸轴，缠绕的线卷会形成一圈圈更高/更亮的段落。
+    沿杆的横向逐列统计杆体颜色的像素高度，裸轴处低而平、缠绕段高而起伏；
+    用 10/90 分位区分高/低段，高段占比即缠绕进度。每 1/3 对应一个已放线卷。
+    返回 (empty, ratio, placed)。locked 杆返回 (0, 0.0, 0)。
+    """
+    if big["kind"] != "color":
+        return 0, 0.0, 0
+    h, w = img.shape[:2]
+    scale = w / 1080.0
+    cx, cy = int(big["x"]), int(big["y"])
+    half = int(big["width"] / 2)
+    x0, x1 = max(0, cx - half), min(w, cx + half)
+    y0, y1 = max(0, cy - int(30 * scale)), min(h, cy + int(30 * scale) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return SLOT_CAPACITY, 0.0, 0
+
+    sub = hsv[y0:y1, x0:x1]
+    hue, sat = sub[:, :, 0].astype(int), sub[:, :, 1]
+    color = big["color"]
+    if color in ("red", "brown"):
+        mask = ((hue >= 171) | (hue <= 9)) & (sat > (60 if color == "brown" else 100))
+    else:
+        lo, hi = COLORS[color][0]
+        mask = (hue >= lo) & (hue <= hi) & (sat > 90)
+    heights = mask.sum(axis=0).astype(float)
+    if heights.size < 20:
+        return SLOT_CAPACITY, 0.0, 0
+
+    # 两端法兰占约 40px（1080 宽量级），去掉后再算避免法兰边缘干扰
+    cut = int(40 * scale)
+    core = heights[cut:len(heights) - cut] if len(heights) > 2 * cut + 10 else heights
+    if core.size < 10:
+        return SLOT_CAPACITY, 0.0, 0
+    lo_q, hi_q = np.percentile(core, 10), np.percentile(core, 90)
+    if hi_q - lo_q < 8 * scale:
+        # 高低差很小 -> 光滑裸杆，没有缠绕
+        return SLOT_CAPACITY, 0.0, 0
+    wound = core >= (lo_q + hi_q) / 2
+    ratio = float(wound.mean())
+    placed = sum(ratio >= step for step in WOUND_RATIO_STEPS)
+    placed = min(placed, SLOT_CAPACITY)
+    return SLOT_CAPACITY - placed, ratio, placed
+
+
 def detect_small_spools(img, hsv):
     """找顶层（未被遮挡）小线卷：灰色圆心 + 外围高饱和色环。"""
     x0, y0, x1, y1 = BOARD_BAND
@@ -230,6 +284,9 @@ def detect_small_spools(img, hsv):
 def analyze(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     big = detect_big_spools(img, hsv)
+    for b in big:
+        empty, ratio, placed = measure_slot_empty(b, img, hsv)
+        b["empty"], b["wound_ratio"], b["placed"] = empty, ratio, placed
     small = detect_small_spools(img, hsv)
     targets = sorted({b["color"] for b in big if b["kind"] == "color"})
     return big, small, targets
@@ -256,6 +313,9 @@ def annotate(img, big, small, targets):
         else:
             bgr = COLORS[b["color"]][1]
             cv2.rectangle(out, (x1, y1), (x2, y2), bgr, thick, cv2.LINE_AA)
+            label = "E%d" % b.get("empty", SLOT_CAPACITY)
+            cv2.putText(out, label, pt(b["x"] - 12 * scale, y1 - 8 * scale),
+                        font, fs * 0.85, bgr, thick, cv2.LINE_AA)
 
     clickable = [s for s in small if s["color"] in targets]
     for i, s in enumerate(clickable, 1):
@@ -334,17 +394,25 @@ def is_game(img, threshold=0.75, dim_ratio=0.75):
 
 REVIVE_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "templates", "revive_banner.png")
+_REVIVE_TPL = cv2.imread(REVIVE_TEMPLATE)
+_REVIVE_SCALED = {}  # (w, h) -> 缩放后的模板，避免每次匹配都读盘+缩放
 
 
 def detect_revive_dialog(img, threshold=0.80):
     """检测「复活」弹窗：紫底白字标题横幅模板匹配。命中后立即停止，不做任何点击。"""
-    tpl = cv2.imread(REVIVE_TEMPLATE)
-    if tpl is None:
+    if _REVIVE_TPL is None:
         return False
     h, w = img.shape[:2]
     sx, sy = w / 1080.0, h / 2400.0
     if abs(sx - 1.0) > 0.01 or abs(sy - 1.0) > 0.01:
-        tpl = cv2.resize(tpl, None, fx=sx, fy=sy, interpolation=cv2.INTER_LINEAR)
+        key = (w, h)
+        tpl = _REVIVE_SCALED.get(key)
+        if tpl is None:
+            tpl = cv2.resize(_REVIVE_TPL, None, fx=sx, fy=sy,
+                             interpolation=cv2.INTER_LINEAR)
+            _REVIVE_SCALED[key] = tpl
+    else:
+        tpl = _REVIVE_TPL
     if tpl.shape[0] > h or tpl.shape[1] > w:
         return False
     res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
@@ -362,23 +430,6 @@ def tap(x, y, serial=None):
 
 
 TOOL_NAME = "线卷三消"
-
-
-
-def wait_stable(serial=None, min_wait=0.35, max_wait=1.8, interval=0.15):
-    """点击后等画面稳定：最短等待 + 连续两帧差异小于阈值即返回。"""
-    time.sleep(min_wait)
-    prev = None
-    img = None
-    start = time.time()
-    while time.time() - start < max_wait:
-        img = grab(serial)
-        small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (270, 600))
-        if prev is not None and np.mean(cv2.absdiff(small, prev)) / 255.0 < 0.012:
-            break
-        prev = small
-        time.sleep(interval)
-    return img if img is not None else grab(serial)
 
 
 def pick_nexts(clickable, recent, scale):
@@ -527,9 +578,11 @@ def group_by_board(spools, img):
     return split
 
 
-def pick_batch_by_board(candidates, small, excluded, scale, img, limit):
+def pick_batch_by_board(candidates, small, excluded, scale, img, limit, color_limits=None):
     """一次识别挑最多 limit 个候选：先选所在挡板剩余线卷少的，再按颜色数量排序。
 
+    每种颜色的本批点击数受该色收集杆剩余空位数约束（color_limits），防止多点的
+    线卷溢出到暂存区。没有空位信息的颜色按 1 个保守处理。
     同一帧里的目标色线卷彼此独立，可直接按原坐标连点；本批已选位置和 excluded
     一起参与去重，避免同一个线卷被重复点击。limit <= 0 表示不限。
     @returns: (候选列表, 说明)
@@ -545,26 +598,37 @@ def pick_batch_by_board(candidates, small, excluded, scale, img, limit):
         if subset:
             ranked.append((len(members), subset))
     ranked.sort(key=lambda t: t[0])
+    capped = color_limits is not None
+    caps = color_limits or {}
     picked = []
     used = list(excluded)
+    per_color = {}
     reason = "fallback"
+
+    def take(pool, note):
+        nonlocal reason
+        batch = pick_nexts(pool, used, scale)
+        if batch and note:
+            reason = note
+        for cand in batch:
+            if len(picked) >= limit:
+                return
+            color = cand["color"]
+            # 未指定 color_limits 时完全不限（--no-slot-limit）；
+            # 指定时每色按空位数封顶，缺信息的颜色保守按 1 个
+            cap = max(0, int(caps.get(color, 1))) if capped else limit
+            if per_color.get(color, 0) >= cap:
+                continue
+            picked.append(cand)
+            per_color[color] = per_color.get(color, 0) + 1
+            used.append((cand["x"], cand["y"]))
+
     for count, subset in ranked:
         if len(picked) >= limit:
             break
-        batch = pick_nexts(subset, used, scale)
-        if batch:
-            reason = "board(%d spools)" % count
-        for cand in batch:
-            if len(picked) >= limit:
-                break
-            picked.append(cand)
-            used.append((cand["x"], cand["y"]))
+        take(subset, "board(%d spools)" % count)
     if len(picked) < limit:
-        for cand in pick_nexts(candidates, used, scale):
-            if len(picked) >= limit:
-                break
-            picked.append(cand)
-            used.append((cand["x"], cand["y"]))
+        take(candidates, None)
     return picked, reason
 
 
@@ -629,6 +693,7 @@ def auto_run(args):
     scale = 1.0
     recent = []
     failed = []
+    pending = []  # 本批已点、留到下一轮确认是否生效的位置
     clicks = 0
     unlocks = 0
     revives = 0
@@ -679,6 +744,14 @@ def auto_run(args):
         annotated, clickable = annotate(img, big, small, targets)
         cv2.imwrite(args.output, annotated)
         now = time.time()
+        # 上一批点击是否生效：复用本轮已经抓到的画面，不额外截图。
+        # 仍在原位的线卷记为失败位置，接下来 30s 内不再点它。
+        for x, y in pending:
+            if any((s["x"] - x) ** 2 + (s["y"] - y) ** 2 < (28 * scale) ** 2
+                   for s in small):
+                failed.append((x, y, now))
+                print("  ! 上批点击后线卷仍在，暂时跳过 (%d, %d)" % (x, y))
+        pending = []
         recent = [(x, y, t) for x, y, t in recent if now - t < args.recent_seconds]
         failed = [(x, y, t) for x, y, t in failed if now - t < 30]
         excluded = [(x, y) for x, y, _ in recent + failed]
@@ -708,9 +781,13 @@ def auto_run(args):
             break
 
         # 有目标色：一次识别批量点击；没有目标色、需要点其他线卷释放挡板：只点 1 个
+        # 每色本批上限 = 该色收集杆的剩余空位数，避免多点的线卷溢出到暂存区
+        color_limits = None if args.no_slot_limit else {
+            b["color"]: b["empty"] for b in big if b["kind"] == "color"
+        }
         mode = "target"
         batch, reason = pick_batch_by_board(clickable, small, excluded, scale,
-                                            img, args.batch_size)
+                                            img, args.batch_size, color_limits)
         if not batch:
             # 没有目标色：优先清空剩余线卷最少的挡板，释放它露出下层
             if unlocks >= args.max_unlock:
@@ -734,8 +811,11 @@ def auto_run(args):
                   (batch[0]["color"], batch[0]["x"], batch[0]["y"],
                    unlocks, args.max_unlock, reason), flush=True)
         else:
-            print("本轮批量 %d/%s 个目标色候选 [%s]: %s" %
-                  (len(batch), limit_text, reason,
+            limit_desc = ("空位=%s" % ",".join(
+                "%s:%d" % (c, e) for c, e in sorted((color_limits or {}).items()))
+                if color_limits else "空位限制已关闭")
+            print("本轮批量 %d/%s 个目标色候选 [%s] %s: %s" %
+                  (len(batch), limit_text, reason, limit_desc,
                    " ".join("%s(%d,%d)" % (c["color"], c["x"], c["y"])
                             for c in batch)), flush=True)
 
@@ -743,36 +823,18 @@ def auto_run(args):
             print("dry-run: 未实际点击")
             break
 
-        stopped_by_revive = False
+        # 批内连续点击，任何检测都不做（抓一次全屏约 1.3s，会拖慢连点）。
+        # 只记录位置，下一轮开头复用那轮的截图统一确认是否生效。
         for i, cand in enumerate(batch):
-            if i > 0:
-                mid = grab(serial)
-                if mid is not None and detect_revive_dialog(mid, args.revive_threshold):
-                    print("stop: 批次内检测到复活页面，立即停手", flush=True)
-                    stopped_by_revive = True
-                    break
             clicks += 1
             print("[%d] %s %d/%d %s (%d, %d)" %
                   (clicks, mode, i + 1, len(batch), cand["color"],
                    cand["x"], cand["y"]), flush=True)
             tap(cand["x"], cand["y"], serial)
             recent.append((cand["x"], cand["y"], time.time()))
+            pending.append((cand["x"], cand["y"]))
             if i < len(batch) - 1:
                 time.sleep(args.batch_gap)
-        if stopped_by_revive:
-            break
-        after = wait_stable(serial, args.wait, args.max_wait)
-        big2, small2, targets2 = analyze(after)
-        if args.targets:
-            targets2 = args.targets
-        clickable2 = [s for s in small2 if s["color"] in targets2]
-        for cand in batch:
-            if any((s["x"] - cand["x"]) ** 2 + (s["y"] - cand["y"]) ** 2 < (28 * scale) ** 2
-                   for s in clickable2):
-                print("  ! 点击后线卷仍在，暂时跳过 (%d, %d)" % (cand["x"], cand["y"]))
-                failed.append((cand["x"], cand["y"], time.time()))
-        if not targets2:
-            print("页面变化：目标颜色消失，下一轮重新识别")
         time.sleep(args.gap)
 
     print("done: 共点击 %d 次（其中解放挡板 %d 次），耗时 %.1fs，最后结果 -> %s" %
@@ -796,13 +858,13 @@ def main():
     ap.add_argument("--max-unlock", type=int, default=20,
                     help="没有目标线卷时，最多尝试多少次点击其他线卷来解放挡板")
     ap.add_argument("--max-seconds", type=float, default=600, help="自动模式最长运行秒数")
-    ap.add_argument("--wait", type=float, default=0.35, help="点击后最短等待秒数")
-    ap.add_argument("--max-wait", type=float, default=1.8, help="点击后最长等待秒数")
     ap.add_argument("--gap", type=float, default=0.15, help="每轮之间的额外间隔秒数")
-    ap.add_argument("--batch-size", type=int, default=3,
-                    help="一次识别最多批量点击几个目标色线卷（默认 3；0=不限）")
-    ap.add_argument("--batch-gap", type=float, default=0.35,
-                    help="批内相邻两次点击的间隔秒数（默认 0.35）")
+    ap.add_argument("--batch-size", type=int, default=0,
+                    help="一次识别最多批量点击几个目标色线卷（默认不限；每色仍受空位数限制，>0 才额外封顶）")
+    ap.add_argument("--no-slot-limit", action="store_true",
+                    help="关闭按收集杆空位数限制每色点击数（默认开启）")
+    ap.add_argument("--batch-gap", type=float, default=0.15,
+                    help="批内相邻两次点击的间隔秒数（默认 0.15）")
     ap.add_argument("--recent-seconds", type=float, default=4.0,
                     help="多久内不重复点击同一位置")
     ap.add_argument("--dry-run", action="store_true", help="自动模式只演示第一步，不点击")
