@@ -34,6 +34,21 @@ def tap_touch(x, y, serial=None, check=False):
     return tap(x, y, serial=serial, touch=True, check=check)
 
 
+def swipe(x1, y1, x2, y2, duration=400, serial=None, touch=False, check=False):
+    """从 (x1,y1) 拖动到 (x2,y2)，duration 毫秒。"""
+    cmd = adb_prefix(serial) + ["shell", "input"]
+    if touch:
+        cmd.append("touchscreen")
+    cmd += ["swipe", str(int(round(x1))), str(int(round(y1))),
+            str(int(round(x2))), str(int(round(y2))), str(int(duration))]
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=check, timeout=5)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise
+
+
 def key_back(serial=None, check=False):
     cmd = adb_prefix(serial) + ["shell", "input", "keyevent", "4"]
     try:

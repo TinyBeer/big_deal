@@ -27,6 +27,7 @@ TOOLS=(
   "screws|螺丝三消"
   "snacks|零食/饮料自动购买"
   "panda_browse|熊猫乐园浏览任务"
+  "mahjong|麻将消除（自动批量，--once 只标注）"
   "find-diff|找不同差异检测"
 )
 

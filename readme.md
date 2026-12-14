@@ -19,7 +19,7 @@
 仓库包含两部分能力：
 
 - **AutoJS6 任务助手**：以 `main.js` 为入口，提供京东商城、京东互动游戏、京东金融（含金融互动游戏）等日常任务的图形化控制台。
-- **游戏辅助工具（`tools/`）**：通过 adb 截屏 + 图像识别辅助游戏操作，目前包含「找不同」「线卷三消」「狗狗三消」「搬砖大战」「接客（环形岛/停车场/接驳位解锁）」「色块入槽」「沙画收集」「线条解放」「零食/饮料识别」与「螺丝收集（识别阶段）」。
+- **游戏辅助工具（`tools/`）**：通过 adb 截屏 + 图像识别辅助游戏操作，目前包含「找不同」「线卷三消」「狗狗三消」「搬砖大战」「接客（环形岛/停车场/接驳位解锁）」「色块入槽」「沙画收集」「线条解放」「零食/饮料识别」「螺丝收集（识别阶段）」与「麻将消除（视觉识别阶段）」。
 
 目前控制台提供：京东商城（京东、通用浏览领豆、启动京东互动游戏）与京东金融（省钱中心、金融互动游戏）任务。其中「通用浏览领豆」统一处理五金城、京喜自营、看病买药、国补、京东校园等面板的浏览领京豆任务：先手动打开对应任务面板，再点此按钮自动识别面板并执行。探索记录见 `outputs/EXPLORATION_SUMMARY.md`。
 
@@ -44,6 +44,7 @@ big_deal/
 │   ├── snacks/           # 零食/饮料识别标注 + 固定顺序自动点击（支持多轮）
 │   ├── screws/           # 螺丝收集：识别未遮挡螺丝与收集箱 + 自动解锁箱子
 │   ├── panda_browse/     # 熊猫乐园浏览任务自动化（固定停留后返回）
+│   ├── mahjong/          # 麻将消除：棋盘网格检测 + 模板比对识别与标注
 │   ├── common/           # 共用模块：notify.py 统一各工具的手机状态栏通知
 │   └── requirements.txt  # 各工具共用的 Python 依赖
 └── outputs/              # 工具运行产物，按工具名分子目录（已 gitignore）
@@ -180,6 +181,16 @@ tools/panda_browse/quick.sh                     # 默认：完成所有待办浏
 
 自动打开任务面板，逐个点击「去浏览」，固定停留后返回；「要离开了吗？」确认弹窗会自动关闭。浮窗方案已弃用（各场馆浮窗形态不一）。
 
+**麻将消除**（识别标注阶段，手机停在关卡界面；正式模板需人工复核后放入 `tools/mahjong/templates/`）：
+
+```bash
+bash tools/run.sh mahjong                              # 抓图识别并标注 → outputs/mahjong/
+tools/mahjong/quick.sh --image shot.png                # 用本地截图识别
+tools/mahjong/build_templates.py                       # 聚类生成候选模板到 outputs/mahjong/templates_candidate/
+```
+
+`build_templates.py` 只产出候选，须人工查看拼版后把确认的模板复制到 `tools/mahjong/templates/`，识别工具才能工作。详见 `tools/mahjong/README.md`。
+
 弹窗处理：助力礼包自动点 × 关闭；**复活/通关弹窗最高优先级立即结束、不做任何操作**；解锁确认框自动点「使用」看广告；结算弹窗（挑战失败/成功）立即停止。完整参数见 `tools/pickup/quick.sh --help` / `tools/slots/quick.sh --help` / `tools/sand/quick.sh --help`。
 
 完整参数与算法说明见各工具目录：
@@ -194,12 +205,13 @@ tools/panda_browse/quick.sh                     # 默认：完成所有待办浏
 - `tools/snacks/PLAN.md` — 零食/饮料识别标注、固定顺序自动点击与多轮参数（`--rounds`）
 - `tools/screws/README.md` — 螺丝收集：未遮挡螺丝与收集箱的识别规则、标注与 JSON 结构
 - `tools/panda_browse/PLAN.md` — 熊猫乐园浏览任务（方案、实机结论与固定停留策略）
+- `tools/mahjong/README.md` — 麻将消除（棋盘网格检测、模板比对与标注、模板人工复核流程）
 - `tools/common/notify.py` — 共用的手机状态栏通知模块（各工具统一调用，支持 `--no-notify` 关闭）
 - `tools/README.md` — 工具总览与共用环境
 
 ## TODO
 
-- [ ] 按 App 不同将代码拆分开，把各 App 内通用的功能封装起来复用。
+- [x] 按 App 不同将代码拆分开，把各 App 内通用的功能封装起来复用。
 
 ## 免责声明
 

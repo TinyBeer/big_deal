@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""麻将消除 · 可消除对判定与操作规划。
+
+输入视觉模块的 board JSON（template / empty / hint），输出可执行操作：
+  - 点击消除：相邻同牌（横/竖相邻）
+  - 滑动消除：两张同牌呈斜对角相邻（行差1且列差1），滑动一张一格对齐另一张
+
+实机验证的滑动案例：三萬 (6,4) 左滑一格到 (5,4)，与 (5,3) 的三萬对齐消除，
+源、中间、目标三格一起清空。判定只依赖模板 id 相同。
+"""
+import json
+from collections import defaultdict
+
+
+def load_grid(board):
+    """返回 (grid, xs, ys)：grid[r][c] = cell dict。"""
+    rows = max(c["r"] for c in board["cells"]) + 1
+    cols = max(c["c"] for c in board["cells"]) + 1
+    grid = [[None] * cols for _ in range(rows)]
+    for c in board["cells"]:
+        grid[c["r"]][c["c"]] = c
+    return grid, board["xs"], board["ys"]
+
+
+def adjacent_pairs(grid):
+    """同行/同列两张同牌，中间无其他牌（紧邻或隔着空格），可点击消除。
+    返回 [(a,b,t), ...]，a/b=(c,r)。"""
+    out = []
+    rows, cols = len(grid), len(grid[0])
+    for r in range(rows):
+        occ = [(c, grid[r][c]["template"]) for c in range(cols)
+               if not grid[r][c]["empty"] and grid[r][c]["template"]]
+        for i in range(len(occ)):
+            for j in range(i + 1, len(occ)):
+                c1, t1 = occ[i]
+                c2, t2 = occ[j]
+                if t1 == t2 and all(grid[r][k]["empty"] for k in range(c1 + 1, c2)):
+                    out.append(((c1, r), (c2, r), t1))
+    for c in range(cols):
+        occ = [(r, grid[r][c]["template"]) for r in range(rows)
+               if not grid[r][c]["empty"] and grid[r][c]["template"]]
+        for i in range(len(occ)):
+            for j in range(i + 1, len(occ)):
+                r1, t1 = occ[i]
+                r2, t2 = occ[j]
+                if t1 == t2 and all(grid[k][c]["empty"] for k in range(r1 + 1, r2)):
+                    out.append(((c, r1), (c, r2), t1))
+    return out
+
+
+def _space_in_dir(grid, c, r, dc, dr, need=1):
+    """从落点 (c,r) 沿方向的可推动容量 >= need。
+    滑动 steps 格需推动落点处的连续牌块，直到遇到空格；牌块后方的连续
+    空格数即为可推动格数（牌链必须连续贯通到空格，中途空格会截断链条）。
+    """
+    nc, nr = c + dc, r + dr
+    # 先跳过从落点开始的连续牌块（落点自身可能是牌也可能是空）
+    while 0 <= nr < len(grid) and 0 <= nc < len(grid[0]):
+        cell = grid[nr][nc]
+        if cell and cell["empty"]:
+            break
+        nc += dc
+        nr += dr
+    # 数连续空格
+    count = 0
+    while 0 <= nr < len(grid) and 0 <= nc < len(grid[0]):
+        cell = grid[nr][nc]
+        if not (cell and cell["empty"]):
+            break
+        count += 1
+        nc += dc
+        nr += dr
+        if count >= need:
+            return True
+    return False
+
+def slide_moves(grid):
+    """滑动消除候选（实机校准）：
+    两张同牌，源牌横向或纵向滑动到与目标同一列/行，形成可点击消除
+    （紧邻或中间全空）。分两种可行机制：
+
+    A) 推动型：源与目标相邻行/列（差1），源滑到目标列/行后与目标紧邻；
+       路径上是连续牌块，其后连续空位 >= steps 才能推动。
+    B) 滑入空类型：源滑入连续空格（路径全空），落到目标列/行后与目标
+       同列/同行且中间全空；steps <= 连续空格数。
+
+    返回 [{'src','dst','template','dir','steps'}]。
+    """
+    out = []
+    rows, cols = len(grid), len(grid[0])
+    by = {}
+    for row in grid:
+        for cell in row:
+            if cell and not cell["empty"] and cell["template"]:
+                by.setdefault(cell["template"], []).append((cell["c"], cell["r"]))
+    for t, ps in by.items():
+        for i, a in enumerate(ps):
+            for b in ps[i + 1:]:
+                ac, ar = a
+                bc, br = b
+                for src, dst in ((a, b), (b, a)):
+                    sc, sr = src
+                    tc, tr = dst
+                    # ---- 横向滑动：滑到目标列 tc ----
+                    if ac != bc:
+                        dc = 1 if tc > sc else -1
+                        steps = abs(tc - sc)
+                        lc = sc + dc * steps
+                        nxt = grid[sr][sc + dc] if 0 <= sc + dc < cols else None
+                        front_is_tile = nxt is not None and not nxt["empty"]
+                        # A) 推动型：目标与源相邻行，落点与目标紧邻；
+                        #    前提源正前方是牌（有牌可推，空则源只会滑入空格）
+                        if abs(sr - tr) == 1 and front_is_tile:
+                            if _space_in_dir(grid, lc, sr, dc, 0, need=steps):
+                                out.append({"src": src, "dst": dst, "template": t,
+                                            "dir": "right" if dc > 0 else "left",
+                                            "steps": steps})
+                        # B) 滑入空类型：源到落点路径全空，落点与目标同列且中间全空
+                        elif _run_empty_h(grid, sc, sr, dc, steps) and \
+                             all(grid[k][tc]["empty"]
+                                 for k in range(min(sr, tr) + 1, max(sr, tr))):
+                            out.append({"src": src, "dst": dst, "template": t,
+                                        "dir": "right" if dc > 0 else "left",
+                                        "steps": steps})
+                    # ---- 纵向滑动：滑到目标行 tr ----
+                    if ar != br:
+                        dr = 1 if tr > sr else -1
+                        steps = abs(tr - sr)
+                        lr = sr + dr * steps
+                        nxt_v = grid[sr + dr][sc] if 0 <= sr + dr < rows else None
+                        front_is_tile_v = nxt_v is not None and not nxt_v["empty"]
+                        if abs(sc - tc) == 1 and front_is_tile_v:
+                            if _space_in_dir(grid, sc, lr, 0, dr, need=steps):
+                                out.append({"src": src, "dst": dst, "template": t,
+                                            "dir": "down" if dr > 0 else "up",
+                                            "steps": steps})
+                        elif _run_empty_v(grid, sc, sr, dr, steps) and \
+                             all(grid[tr][k]["empty"]
+                                 for k in range(min(sc, tc) + 1, max(sc, tc))):
+                            out.append({"src": src, "dst": dst, "template": t,
+                                        "dir": "down" if dr > 0 else "up",
+                                        "steps": steps})
+    return out
+
+
+def _run_empty_h(grid, c, r, dc, steps):
+    """横向 steps 格路径是否全为空（不含源）。"""
+    return all(grid[r][c + dc * i]["empty"]
+               for i in range(1, steps + 1)
+               if 0 <= c + dc * i < len(grid[0]))
+
+
+def _run_empty_v(grid, c, r, dr, steps):
+    """纵向 steps 格路径是否全为空（不含源）。"""
+    return all(grid[r + dr * i][c]["empty"]
+               for i in range(1, steps + 1)
+               if 0 <= r + dr * i < len(grid))
+
+
+def has_space(grid):
+    return any(cell["empty"] for row in grid for cell in row)
+
+
+def plan_moves(board):
+    """生成操作计划：优先点击相邻同牌，其次斜对角滑动消除。"""
+    grid, xs, ys = load_grid(board)
+    clicks = adjacent_pairs(grid)
+    slides = slide_moves(grid) if has_space(grid) else []
+    return {
+        "clicks": [{"a": a, "b": b, "template": t} for a, b, t in clicks],
+        "slides": slides,
+        "space": has_space(grid),
+        "grid_cols": len(grid[0]),
+        "grid_rows": len(grid),
+    }
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("board")
+    args = ap.parse_args()
+    with open(args.board, encoding="utf-8") as f:
+        board = json.load(f)
+    print(json.dumps(plan_moves(board), ensure_ascii=False, indent=2))
