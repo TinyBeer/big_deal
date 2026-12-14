@@ -703,6 +703,11 @@ def auto_run(args):
 
     while clicks < args.max_clicks and time.time() - started < args.max_seconds:
         img = grab(serial)
+        # 复活页没有左上角的游戏设置按钮，is_game 会把它判成非对局。必须先查复活
+        # 横幅再判对局，否则复活页会误入下面的「等待返回」，等不到广告返回、也不停手。
+        if detect_revive_dialog(img, args.revive_threshold):
+            print("stop: 检测到复活页面，立即停止（保留现场）", flush=True)
+            break
         # is_game 命中即在对局（设置按钮只在游戏界面出现），不必每轮再 dump
         # 控件树查广告文案——那是一次 uiautomator dump，耗时远超视觉判据。
         if not is_game(img):
@@ -713,9 +718,6 @@ def auto_run(args):
                 break
             time.sleep(args.revive_settle)
             continue
-        if detect_revive_dialog(img, args.revive_threshold):
-            print("stop: 检测到复活页面，立即停止（保留现场）", flush=True)
-            break
         if has_security_check(serial):
             print("暂停: 检测到安全验证，请手动完成，脚本不会点击 ...", flush=True)
             ok = wait_for_user(serial, args.security_timeout)
