@@ -212,6 +212,9 @@ tools/mahjong/build_templates.py                       # 聚类生成候选模�
 ## TODO
 
 - [x] 按 App 不同将代码拆分开，把各 App 内通用的功能封装起来复用。
+  （已按 `tools/<工具名>/` 拆分，通用能力收敛到 `tools/common/`：
+  adb/screen/shell_runtime/ad_flow/notify/palette_calibrate_core 等；
+  mahjong 采用识别、规划、执行验证三模块分离。）
 
 ## 免责声明
 
