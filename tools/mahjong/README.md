@@ -11,18 +11,53 @@
 统一入口（自动准备 `big_deal` 环境）：
 
 ```bash
-bash tools/run.sh mahjong                           # 默认：自动批量消除
-bash tools/run.sh mahjong --dry-run                 # 试运行，只打印计划不点击
-bash tools/run.sh mahjong --max-moves 20            # 限制总操作数
-bash tools/run.sh mahjong --batch-size 8            # 单批规划步数
-bash tools/run.sh mahjong --once                    # 只识别并标注，不操作
-bash tools/run.sh mahjong --once --image shot.png   # 用本地截图识别
+bash tools/run.sh mahjong                              # 默认：beam search 全局最优消除
+bash tools/run.sh mahjong --dry-run                    # 试运行，只打印计划不点击
+bash tools/run.sh mahjong --beam-width 24              # 加大 beam（默认16，越大越优越慢）
+bash tools/run.sh mahjong --strategy greedy            # 回退旧贪心策略
+bash tools/run.sh mahjong --max-moves 20               # 限制总操作数（默认0=不限）
+bash tools/run.sh mahjong --once                       # 只识别并标注，不操作
+bash tools/run.sh mahjong --once --image shot.png      # 用本地截图识别
 ```
 
 - 默认走自动模式（`--auto` 是兼容旧用法的空操作）；`--once` 才进入识别标注。
 - 两者模板默认都指向 `tools/mahjong/templates/`（已人工复核、随代码提交的正式库）。
   `outputs/mahjong/templates_candidate/` 只是生成候选模板的暂存区（gitignore），不参与运行。
 - 复用 `common/shell_runtime.sh` 的环境/设备探测，产物统一写 `outputs/mahjong/`（已 gitignore）。
+
+## 全局最优消除策略（默认）
+
+默认 `--strategy optimal` 用 Beam Search 找**全局消除牌数最多**的操作序列，不设步数上限，
+探索到「无任何可消对」或「盘面全清」为止：
+
+- 精确模拟：`mahjong_simulator.py` 按实机规则模拟盘面——点击消2张；滑动只消源牌+目标牌2张，
+  被推动的牌块整体移动 steps 格（推箱子式，已实机标定：点击/steps=2推动/steps=3滑入空 均 0 差异）。
+- 搜索：每步枚举所有可消对，精确模拟后按 (已消除数, 剩余潜力, 空格数) 排序，
+  保留 `--beam-width` 个最优盘面；同一盘面去重。允许「先滑动后点击」的延迟收益。
+- 黄底降优先级：仅当盘面无任何普通可消对时才追加一步黄底消除，随后立即停手交由上层重新识别
+  （黄底随机连锁不可模拟）。
+- **点击歧义处理**：若某牌同行/同列有多个同牌目标，点击会弹出手动确认框。规划时对每个点击对
+  自动选「唯一目标恰好是配对另一端」的安全点击端（`click_at`），两端都不满足则跳过该对；
+  执行器点击 `click_at`，避免卡在确认框。
+- **点击优先**：同行/同列的同牌对只用点击（中间无阻挡即消），不作为滑动候选；
+  只有不同行且不同列的同牌对才需要滑动对齐。点击端自动选无歧义的一端。
+- **滑动手势终点**：所有滑动（含任意 steps 的滑入空）手势统一止于**落点**（src + dir×steps）。
+  实机标定：一筒 steps=7、五筒 steps=6、以及 steps=2/3/4 用落点手势均有效；
+  "落点朝目标偏移"的斜向手势反而距离不到位。
+- `--strategy greedy` 回退旧的贪心策略（每步取首个可消对，遇滑动即停）。
+- **兜底校验**（`--checkpoint-every N`，默认10，0=关闭）：规划时记录每 N 步的预期盘面签名；
+  执行到对应步数时抓图识别，与预期逐格对比。若发现漂移（模拟与实际不符），立即停手并用
+  实机盘面重新规划——能发现「推动牌位置模拟偏差」的整体漂移。
+  黄底消除是随机连锁，遇到后不再生成检查点，交由重新识别处理。
+- **执行效率**：执行器**不每步抓图识别**——非检查点步骤只做手势 + 短等待；只在检查点
+  （默认每10步）抓图 `analyze` 一次。相比每步识别，抓图/模板比对开销降到约 1/10。
+  代价是终局弹窗最迟延迟到下一个检查点才被发现（≤10步）。
+- **动画稳定重试**（`--stable-retries N` 默认4、`--stable-gap S` 默认0.15）：
+  实机观察点击/滑动后动画窗口（约0.1s）内抓图会出现 unknown 或网格投影失败。
+  `analyze_stable()` 在此情况自动等待重试，避免误判为「无法识别的块」而停手；
+  重试耗尽仍异常/未知才真正停手报告。
+
+物理规则详见 `RULES.md`；`mahjong_calibrate.py` 可对任意操作做「预测 vs 实机」标定。
 
 ## 三模块架构（识别 / 规划 / 执行验证）
 

@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""麻将消除 · 执行与验证模块。
+"""麻将消除 · 执行模块。
 
-输入 mahjong_planner 生成的执行计划（含像素坐标），逐个执行手势，
-每步执行后重新抓图识别，验证目标格是否按预期变空（消除生效）。
+输入 mahjong_planner 生成的执行计划（含像素坐标），逐个执行手势。
+为提高效率，不每步抓图识别——仅在计划携带的检查点（默认每10步）抓图，
+与模拟预期盘面逐格对比；不一致即停，把实际盘面返回上层重新规划。
 
-职责单一：只负责「执行 + 验证」，不识别建棋盘、不规划。
-验证失败即停，把实际盘面返回给上层重新识别/规划。
+职责单一：只负责「执行 + 检查点校验」，不识别建棋盘、不规划。
 """
 import argparse
 import os
 import sys
 import time
-
-import cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -20,7 +18,9 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from common.screen import grab  # noqa: E402
 from common.adb import tap, swipe  # noqa: E402
-from mahjong_vision import load_templates, analyze, detect_dialog  # noqa: E402
+from mahjong_vision import (load_templates, analyze_stable,
+                            detect_dialog)  # noqa: E402
+from mahjong_simulator import grid_of, grid_signature, signature_diff  # noqa: E402
 
 
 def exec_gesture(mv, device):
@@ -33,41 +33,23 @@ def exec_gesture(mv, device):
         swipe(from_xy[0], from_xy[1], to_xy[0], to_xy[1], 400, serial=device)
 
 
-def verify_move(result_before, result_after, mv):
-    """验证一步是否生效：该步涉及的源/目标格在结果中应变空。
+def run(plan, tpls, device, after_delay=0.8, dry_run=False,
+        stable_retries=4, stable_gap=0.15):
+    """执行计划。仅在检查点抓图识别并对比预期，其余步骤直接执行手势。
 
-    点击：a、b 两格变空。
-    滑动：src、dst 所在格变空（中间推动格不强制）。
-    返回 (ok, 说明)。
+    取消每步识别以提高效率：每步只做手势 + after_delay 等待；
+    到检查点（plan['checkpoints']，默认每10步）才抓图 analyze，
+    与模拟预期逐格对比——不一致返回 drift，交由上层用实际盘面重新规划。
+    这样既减少 8x 的抓图/识别开销，又保留整盘一致性校验。
+
+    返回 (执行数, 最后识别结果, 停止原因)。
     """
-    before = {(c["c"], c["r"]): c for c in result_before["cells"]}
-    after = {(c["c"], c["r"]): c for c in result_after["cells"]}
-    targets = []
-    if mv["type"] == "click":
-        targets = [tuple(mv["a"]), tuple(mv["b"])]
-    else:
-        targets = [tuple(mv["src"]), tuple(mv["dst"])]
-    emptied = []
-    for pos in targets:
-        b = before.get(pos, {})
-        a = after.get(pos, {})
-        # 操作前应非空，操作后应变空
-        was_filled = not b.get("empty", False) and b.get("template") is not None
-        now_empty = a.get("empty", False) or a.get("template") is None
-        emptied.append(was_filled and now_empty)
-    ok = any(emptied)  # 至少一格消除即视为生效（滑动目标可能位于别处）
-    return ok, "targets=%s emptied=%s" % (targets, emptied)
-
-
-def run(plan, tpls, device, after_delay=0.8, dry_run=False):
-    """执行计划并逐步验证。返回 (执行数, 最后识别结果, 停止原因)。"""
     executed = 0
     reason = "done"
-    if not dry_run:
-        # 执行前抓一次真实盘面作为验证基线
-        last_result = analyze(grab(device, check=True), tpls)
-    else:
-        last_result = {}
+    last_result = {}
+    checkpoints = plan.get("checkpoints") or {}
+    checkpoint_steps = set(int(k) for k in checkpoints)
+
     for mv in plan["moves"]:
         if dry_run:
             print("[dry-run]", mv)
@@ -75,21 +57,47 @@ def run(plan, tpls, device, after_delay=0.8, dry_run=False):
             continue
         exec_gesture(mv, device)
         time.sleep(after_delay)
+        executed += 1
+        print("第%d步 %s %s" % (executed, mv["type"], mv.get("from")))
+
+        # 仅在检查点抓图识别、对比实机与模拟预期
+        if executed not in checkpoint_steps:
+            continue
         img = grab(device, check=True)
         if detect_dialog(img):
             reason = "dialog"
             break
-        after = analyze(img, tpls)
-        ok, detail = verify_move(last_result or {}, after, mv)
-        print("第%d步 %s %s -> %s [%s]" % (
-            executed + 1, mv["type"], mv.get("from"),
-            "OK" if ok else "FAIL", detail))
-        if not ok:
-            reason = "verify_failed"
+        # 动画窗口可能出现短暂 unknown，等待稳定后再对比
+        after, img, retried = analyze_stable(
+            lambda: grab(device, check=True), tpls,
+            retries=stable_retries, gap=stable_gap, first_img=img)
+        if retried:
+            print("  （检查点等待画面稳定后重试）")
+        if detect_dialog(img):
+            reason = "dialog"
+            break
+        still_unknown = [(c["c"], c["r"]) for c in after["cells"]
+                         if c["template"] is None and not c["empty"]]
+        if still_unknown:
+            print("  ⚠ 第%d步检查点重试%d次后仍有无法识别的块: %s" %
+                  (executed, stable_retries, still_unknown[:10]))
+            reason = "unknown"
             last_result = after
             break
         last_result = after
-        executed += 1
+        expected = checkpoints.get(executed, checkpoints.get(str(executed)))
+        actual = grid_signature(grid_of(after))
+        diff = signature_diff(expected, actual)
+        if diff:
+            print("  ⚠ 第%d步兜底校验：实机与预期 %d 格不符，交由上层重新规划" %
+                  (executed, len(diff)))
+            for idx, e, a in diff[:10]:
+                print("    格(%d,%d) 预期=%s 实际=%s" %
+                      (idx % 10, idx // 10, e, a))
+            reason = "drift"
+            break
+        else:
+            print("  ✓ 第%d步兜底校验：实机与模拟一致" % executed)
     return executed, last_result, reason
 
 
@@ -99,13 +107,16 @@ def main():
     ap.add_argument("--device")
     ap.add_argument("--templates", default=os.path.join(HERE, "templates"))
     ap.add_argument("--after-delay", type=float, default=0.8)
+    ap.add_argument("--stable-retries", type=int, default=4)
+    ap.add_argument("--stable-gap", type=float, default=0.15)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     import json
     plan = json.load(open(args.plan, encoding="utf-8"))
     tpls = load_templates(args.templates)
-    executed, last, reason = run(plan, tpls, args.device, args.after_delay, args.dry_run)
+    executed, last, reason = run(plan, tpls, args.device, args.after_delay,
+                                 args.dry_run, args.stable_retries, args.stable_gap)
     print("完成，执行", executed, "/", plan["count"], "停止原因:", reason)
 
 

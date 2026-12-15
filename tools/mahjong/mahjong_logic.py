@@ -22,6 +22,50 @@ def load_grid(board):
     return grid, board["xs"], board["ys"]
 
 
+def targets_of(grid, pos, template):
+    """点击 pos 时同行/同列中间无阻挡的同牌目标坐标列表。
+
+    游戏规则：若某牌同时有多个可消目标，点击会弹出手动确认框；
+    只有唯一目标时点击才会直接消除该目标。
+    """
+    """点击 pos 时同行/同列中间无阻挡的同牌目标坐标列表。"""
+    c, r = pos
+    hits = []
+    for dc in (-1, 1):
+        cc = c + dc
+        while 0 <= cc < len(grid[0]):
+            cell = grid[r][cc]
+            if not cell["empty"]:
+                if cell["template"] == template:
+                    hits.append((cc, r))
+                break
+            cc += dc
+    for dr in (-1, 1):
+        rr = r + dr
+        while 0 <= rr < len(grid):
+            cell = grid[rr][c]
+            if not cell["empty"]:
+                if cell["template"] == template:
+                    hits.append((c, rr))
+                break
+            rr += dr
+    return hits
+
+
+def safe_click_endpoint(grid, a, b, template):
+    """为点击对 (a,b) 选一个无歧义的点击端。
+
+    安全条件：点击该端时唯一目标恰好是配对另一端——既避免手动确认框，
+    也保证消除的正是规划中的这一对。
+    返回可安全点击的位置 (c,r)；两端都不满足则返回 None。
+    """
+    for endpoint, other in ((a, b), (b, a)):
+        hits = targets_of(grid, endpoint, template)
+        if len(hits) == 1 and hits[0] == other:
+            return endpoint
+    return None
+
+
 def adjacent_pairs(grid):
     """同行/同列两张同牌，中间无其他牌（紧邻或隔着空格），可点击消除。
     返回 [(a,b,t), ...]，a/b=(c,r)。"""
@@ -48,12 +92,28 @@ def adjacent_pairs(grid):
     return out
 
 
+def _solid_path(grid, sc, sr, dc, dr, steps):
+    """源与落点之间（不含源、不含落点）是否全为牌、无空格。
+
+    推动型滑动要求源前方有连续牌块可推；落点本身可以是空格
+    （牌被推走后源占据该格），其可推动空间由 _space_in_dir 检查。
+    若源与落点之间有空格，源只会滑入该空格、到不了落点，推动无效。
+    """
+    for i in range(1, steps):
+        c, r = sc + dc * i, sr + dr * i
+        if not (0 <= r < len(grid) and 0 <= c < len(grid[0])):
+            return False
+        if grid[r][c]["empty"]:
+            return False
+    return True
+
+
 def _space_in_dir(grid, c, r, dc, dr, need=1):
     """从落点 (c,r) 沿方向的可推动容量 >= need。
     滑动 steps 格需推动落点处的连续牌块，直到遇到空格；牌块后方的连续
     空格数即为可推动格数（牌链必须连续贯通到空格，中途空格会截断链条）。
     """
-    nc, nr = c + dc, r + dr
+    nc, nr = c, r  # 从落点自身开始（漏掉落点会把被牌隔断的远处空格误算进来）
     # 先跳过从落点开始的连续牌块（落点自身可能是牌也可能是空）
     while 0 <= nr < len(grid) and 0 <= nc < len(grid[0]):
         cell = grid[nr][nc]
@@ -98,6 +158,11 @@ def slide_moves(grid):
             for b in ps[i + 1:]:
                 ac, ar = a
                 bc, br = b
+                # 同行/同列的同牌对：中间无阻挡时点击直接消除，中间有牌时
+                # 滑动也无法对齐（本就同行/同列），故一律不作为滑动候选。
+                # 只有不同行且不同列的同牌对才需要滑动对齐后消除。
+                if ar == br or ac == bc:
+                    continue
                 for src, dst in ((a, b), (b, a)):
                     sc, sr = src
                     tc, tr = dst
@@ -108,20 +173,29 @@ def slide_moves(grid):
                         lc = sc + dc * steps
                         nxt = grid[sr][sc + dc] if 0 <= sc + dc < cols else None
                         front_is_tile = nxt is not None and not nxt["empty"]
-                        # A) 推动型：目标与源相邻行，落点与目标紧邻；
-                        #    前提源正前方是牌（有牌可推，空则源只会滑入空格）
-                        if abs(sr - tr) == 1 and front_is_tile:
-                            if _space_in_dir(grid, lc, sr, dc, 0, need=steps):
+                        # A) 推动型：源正前方是牌（有牌可推，空则源只会滑入空格）。
+                        #    落点 (lc,sr)=(tc,sr) 与目标 (tc,tr) 同列，中间须全空才消除。
+                        #    不要求源与目标行差1——隔行也能滑到目标列后消除。
+                        if front_is_tile:
+                            land_is_tile = not grid[sr][lc]["empty"]
+                            # 落点是牌：要求源到落点连续牌块（中间空格会截断推动）；
+                            # 落点是空：前方牌块整体滑入空格，中途空格不影响，无需连续。
+                            path_ok = (not land_is_tile) or \
+                                _solid_path(grid, sc, sr, dc, 0, steps)
+                            if path_ok and \
+                                    _space_in_dir(grid, lc, sr, dc, 0, need=steps) and \
+                                    all(grid[k][tc]["empty"]
+                                        for k in range(min(sr, tr) + 1, max(sr, tr))):
                                 out.append({"src": src, "dst": dst, "template": t,
                                             "dir": "right" if dc > 0 else "left",
-                                            "steps": steps})
+                                            "steps": steps, "via": "push"})
                         # B) 滑入空类型：源到落点路径全空，落点与目标同列且中间全空
                         elif _run_empty_h(grid, sc, sr, dc, steps) and \
                              all(grid[k][tc]["empty"]
                                  for k in range(min(sr, tr) + 1, max(sr, tr))):
                             out.append({"src": src, "dst": dst, "template": t,
                                         "dir": "right" if dc > 0 else "left",
-                                        "steps": steps})
+                                        "steps": steps, "via": "empty"})
                     # ---- 纵向滑动：滑到目标行 tr ----
                     if ar != br:
                         dr = 1 if tr > sr else -1
@@ -129,17 +203,25 @@ def slide_moves(grid):
                         lr = sr + dr * steps
                         nxt_v = grid[sr + dr][sc] if 0 <= sr + dr < rows else None
                         front_is_tile_v = nxt_v is not None and not nxt_v["empty"]
-                        if abs(sc - tc) == 1 and front_is_tile_v:
-                            if _space_in_dir(grid, sc, lr, 0, dr, need=steps):
+                        # 推动型：落点 (sc,lr)=(sc,tr) 与目标 (tc,tr) 同行，中间须全空。
+                        # 不要求源与目标列差1——隔列也能滑到目标行后消除（红中案例）。
+                        if front_is_tile_v:
+                            land_is_tile_v = not grid[lr][sc]["empty"]
+                            path_ok_v = (not land_is_tile_v) or \
+                                _solid_path(grid, sc, sr, 0, dr, steps)
+                            if path_ok_v and \
+                                    _space_in_dir(grid, sc, lr, 0, dr, need=steps) and \
+                                    all(grid[tr][k]["empty"]
+                                        for k in range(min(sc, tc) + 1, max(sc, tc))):
                                 out.append({"src": src, "dst": dst, "template": t,
                                             "dir": "down" if dr > 0 else "up",
-                                            "steps": steps})
+                                            "steps": steps, "via": "push"})
                         elif _run_empty_v(grid, sc, sr, dr, steps) and \
                              all(grid[tr][k]["empty"]
                                  for k in range(min(sc, tc) + 1, max(sc, tc))):
                             out.append({"src": src, "dst": dst, "template": t,
                                         "dir": "down" if dr > 0 else "up",
-                                        "steps": steps})
+                                        "steps": steps, "via": "empty"})
     return out
 
 

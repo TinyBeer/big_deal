@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import cv2
 import numpy as np
@@ -32,10 +33,11 @@ FONT = cv2.FONT_HERSHEY_SIMPLEX
 # ---------- 棋盘与网格检测 ----------
 
 def detect_dialog(img):
-    """检测「时间不足 / 复活 / 胜利」弹窗：中央大绿色按钮 + 顶部蓝紫横幅。
+    """检测终局弹窗：「时间不足/复活」(绿按钮+蓝紫横幅) 或「恭喜通关」(橙色横幅)。
     返回 True 表示终局弹窗，自动流程应停手。"""
     h, w = img.shape[:2]
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    # 复活/时间不足：中下部大绿色按钮
     roi = hsv[int(0.55 * h):int(0.72 * h), int(0.15 * w):int(0.85 * w)]
     green = cv2.inRange(roi, (35, 120, 100), (85, 255, 255))
     n, lab, stats, cen = cv2.connectedComponentsWithStats(green)
@@ -43,6 +45,12 @@ def detect_dialog(img):
         bw, bh, area = int(s[2]), int(s[3]), int(s[4])
         if area > 0.02 * w * h and bw > 0.3 * w and 60 < bh < 0.15 * h:
             return True
+    # 通关页：中上部「恭喜通关」橙红横幅（H≈18-32，高饱和高亮）。
+    # 用橙色像素占比判定（横幅被文字分割，连通块不可靠）：通关页约2%，关卡页0%。
+    roi2 = hsv[int(0.06 * h):int(0.16 * h), int(0.05 * w):int(0.95 * w)]
+    orange = cv2.inRange(roi2, (18, 140, 140), (32, 255, 255))
+    if float((orange > 0).mean()) > 0.01:
+        return True
     return False
 
 
@@ -70,27 +78,36 @@ def segments(score, frac, minlen):
     return out
 
 
-def _fill_axis(centers, span, ref_step=None):
+def _fill_axis(centers, span, ref_step=None, count_hint=None):
     """按等差步长补齐缺失的行。空格整行会让投影漏检。
 
-    ref_step 为可靠的列步长（列总有牌，稳定），用作行步长基准：
-    麻将格近似正方形，行列步长应接近。当行投影漏检导致步长异常时回退到 ref_step。
+    检出的段中心可能跨多行（相邻差 = k×行距），因此不能只用相邻差的中位数：
+    当差值超过 1.5×期望步长会被误过滤，退回列步长（列距≠行距）导致整行偏移。
+    改为把每个差值除以最接近的整数倍 k，归并出真实步长。
+    count_hint 给定行数（棋盘固定12行）时，优先用 (首末中心)/(跨度) 精算。
     """
     c = np.asarray(centers, float)
-    diffs = np.diff(c)
-    # 期望行数（10~12），由此推期望步长
     expect = span / 11.0
-    # 检测步长：只取落在合理范围的相邻间距
-    lo = 0.6 * (ref_step or expect)
-    hi = 1.5 * (ref_step or expect)
-    valid = diffs[(diffs > lo) & (diffs < hi)]
-    if len(valid):
-        step = float(np.median(valid))
+    approx = ref_step or expect
+    # 把每个跨行差值归一到「单格步长」：diff / round(diff/approx)
+    steps = []
+    for d in np.diff(c):
+        k = max(1, int(round(d / approx)))
+        if abs(d / k - approx) < 0.45 * approx:
+            steps.append(d / k)
+    if steps:
+        step = float(np.median(steps))
     else:
-        step = float(ref_step or expect)
-    # 行数：用 span 与 step 估算，夹在 10~12
-    estimate = int(round(span / step))
-    count = min(12, max(10, estimate))
+        step = approx
+    if count_hint:
+        count = count_hint
+        # 首末中心跨 (count-1) 个真实行距，用它校准起点与步长更稳
+        if len(c) >= 2 and c[-1] > c[0]:
+            k_span = max(1, int(round((c[-1] - c[0]) / step)))
+            if k_span == count - 1:
+                step = (c[-1] - c[0]) / (count - 1)
+    else:
+        count = min(12, max(10, int(round(span / step))))
     origin = float(c[0])
     return [origin + step * i for i in range(count)]
 
@@ -127,19 +144,47 @@ def detect_board(img):
     bx, by, bw, bh = box
 
     roi = mask[by:by + bh, bx:bx + bw]
+    # 棋盘固定 10 列 × 12 行。投影可能漏检（空格多的行/列），
+    # 用 _fill_axis 按检出的段中心补到固定数量，step 跨行/列差值归并。
     col_segs = segments(roi.mean(axis=0) / 255.0, 0.01, 30)
-    if len(col_segs) < 2:
-        raise RuntimeError("列投影未检出网格")
+    col_centers = [bx + (a + b) / 2.0 for a, b in col_segs]
+    col_step_hint = bw / 10.0
+
+    # 行投影：用列段区域做 edge，降低阈值以容忍稀疏盘面
     edge = np.zeros_like(roi)
     for a, b in col_segs:
         edge[:, a + 2:a + 12] = roi[:, a + 2:a + 12]
     edge_w = sum(min(12, b - a - 2) for a, b in col_segs if b - a > 12)
-    row_segs = segments(edge.sum(axis=1) / float(max(1, edge_w)) / 255.0, 0.5, 30)
-    if len(row_segs) < 2:
-        raise RuntimeError("行投影未检出网格")
-    xs = [bx + (a + b) / 2.0 for a, b in col_segs]
-    ref_step = float(np.median(np.diff(xs))) if len(xs) > 1 else None
-    ys = _fill_axis([by + (a + b) / 2.0 for a, b in row_segs], bh, ref_step)
+    row_segs = segments(edge.sum(axis=1) / float(max(1, edge_w)) / 255.0, 0.35, 25)
+    row_centers = [by + (a + b) / 2.0 for a, b in row_segs]
+
+    if len(col_centers) < 2 and len(row_centers) < 2:
+        raise RuntimeError("行列投影均未检出网格")
+    # 先各自补轴；行步长以列步长为兜底基准（格近似正方）
+    xs = _fill_axis(col_centers, bw, col_step_hint, count_hint=10) \
+        if len(col_centers) >= 1 else \
+        [bx + col_step_hint * (i + 0.5) for i in range(10)]
+    col_step_actual = xs[1] - xs[0]
+    ys = _fill_axis(row_centers, bh, col_step_actual, count_hint=12) \
+        if len(row_centers) >= 1 else []
+    # 稀疏盘面时行投影只检出中下部若干段，_fill_axis 把首段当第0行外推，
+    # 导致整条网格下移（如 ys首=1111 而正确=591）、裁到棋盘外的气泡/UI。
+    # 校验：网格必须落在 bbox 内，且首中心应贴近 bbox 顶边（偏差<一个格距）。
+    step_y_check = bh / 12.0
+    if (not ys or min(ys) < by - HALF or max(ys) > by + bh + HALF or
+            min(ys) - by > step_y_check * 1.5):
+        # 基准分辨率(1080x2400)+此bbox的实测网格参数：首行中心 by+77.5、行距104。
+        # 投影失效时用该基准网格，避免从误检的底部段外推越界或累积偏移。
+        step_y = bh * 104.0 / 1303.0  # 随bbox高度等比缩放
+        y0 = by + 77.5 * bh / 1303.0
+        ys = [y0 + step_y * i for i in range(12)]
+    # 同理校验列：网格须落在 bbox 内、首列贴近左边
+    step_x_check = bw / 10.0
+    if (not xs or min(xs) < bx - HALF or max(xs) > bx + bw + HALF or
+            min(xs) - bx > step_x_check * 1.5):
+        step_x = bw * 101.0 / 1056.0
+        x0 = bx + 74.0 * bw / 1056.0
+        xs = [x0 + step_x * i for i in range(10)]
     return xs, ys, (bx, by, bw, bh)
 
 
@@ -229,6 +274,41 @@ def analyze(img, tpls, thresh=CLASS_THRESH):
         matrix.append(row)
     return {"board": list(bbox), "xs": [round(x, 1) for x in xs],
             "ys": [round(y, 1) for y in ys], "matrix": matrix, "cells": cells}
+
+
+def analyze_stable(grab_fn, tpls, retries=4, gap=0.15, threshold=CLASS_THRESH,
+                   first_img=None):
+    """抓图识别，若遇动画窗口（识别异常或出现 unknown）则等待后重试。
+
+    实机观察：点击/滑动后动画进行中抓图会出现短暂 unknown 或网格投影失败
+    （约 0.1s 归零）。本函数自动重试，避免因动画窗口误判为「无法识别的块」而停手。
+    重试耗尽：若最后是异常则抛出；若仍 unknown 则返回该结果供上层判断。
+
+    grab_fn(): 返回图像的可调用对象（封装设备参数）。
+    first_img: 若已抓过首帧可传入，避免重复抓图。
+    返回 (result, img, retried)：result 为 analyze 结果，img 为对应截图。
+    """
+    result = None
+    last_error = None
+    for i in range(retries + 1):
+        img = first_img if (i == 0 and first_img is not None) else grab_fn()
+        try:
+            result = analyze(img, tpls, threshold)
+            last_error = None
+        except Exception as e:
+            # 动画中网格检测可能失败，等待后重试
+            last_error = e
+            if i < retries:
+                time.sleep(gap)
+                continue
+            raise
+        unknown = [c for c in result["cells"]
+                   if c["template"] is None and not c["empty"]]
+        if not unknown:
+            return result, img, i > 0
+        if i < retries:
+            time.sleep(gap)
+    return result, img, True
 
 
 def annotate(img, result, tpls):
