@@ -18,6 +18,7 @@
 
   const uiWait = require("./wait");
   const uiScreen = require("./screen");
+  const uiLogger = require("./logger");
 
   /* ------------- 文本查找 ------------- */
 
@@ -43,19 +44,6 @@
       finder = text(tx);
     }
     return finder.findOne(timeout);
-  }
-
-  /**
-   * 兼容旧签名：按文本查找，第二个参数直接是超时
-   * @param {string} tx
-   * @param {number} [dur]
-   */
-  function findElementByText(tx, dur) {
-    let d = DEFAULT_TIMEOUT;
-    if (dur) {
-      d = dur;
-    }
-    return text(tx).findOne(d);
   }
 
   /* ------------- 几何 ------------- */
@@ -155,7 +143,7 @@
     const obj = findText(tx, opts);
     if (!obj) {
       if (opts && opts.log) {
-        console.log("not found: " + tx);
+        uiLogger.debug("not found: " + tx);
       }
       return false;
     }
@@ -163,52 +151,6 @@
   }
 
   /* ------------- 轮询等待 ------------- */
-
-  /**
-   * 边等边找：按固定步进反复查找某个文本，可配置找到后是否点击
-   *
-   * 覆盖的典型场景是「限时浏览页 → 等『立即返回』按钮出现 → 点掉再继续」，
-   * 但文案、步进、点不点、点完等多久全部由调用方决定。
-   *
-   * @param {string|RegExp} tx - 要等的文本
-   * @param {object} [opts]
-   * @param {number} [opts.seconds] - 最多等多少秒，默认 10
-   * @param {number} [opts.intervalMs] - 每次步进毫秒数，默认 1000（先睡再找）
-   * @param {number} [opts.findTimeout] - 单次查找超时，默认 100
-   * @param {boolean} [opts.click] - 找到后是否点击，默认 false
-   * @param {boolean} [opts.partial] - 使用包含匹配（textContains），默认 false
-   * @param {string} [opts.afterClick] - 点击后额外等待的档位，如 "short"；不传则不等
-   * @param {string} [opts.log] - 找到时打印的文案，不传则不打印
-   * @returns {boolean} 是否等到了
-   */
-  function waitForText(tx, opts) {
-    opts = opts || {};
-    const seconds = typeof opts.seconds === "number" ? opts.seconds : 10;
-    const intervalMs = typeof opts.intervalMs === "number" ? opts.intervalMs : 1000;
-    const findTimeout = typeof opts.findTimeout === "number" ? opts.findTimeout : 100;
-    const rounds = Math.max(1, Math.round((seconds * 1000) / intervalMs));
-
-    for (let i = 0; i < rounds; i++) {
-      sleep(intervalMs);
-      const obj = findText(tx, { timeout: findTimeout, partial: opts.partial });
-      if (!obj) {
-        continue;
-      }
-      let clicked = true;
-      if (opts.click) {
-        // 取控件 center 模拟点击；clickable=false 的 TextView 也照样能点
-        clicked = tap(obj);
-        if (clicked && opts.afterClick) {
-          uiWait.sleepTier(opts.afterClick);
-        }
-      }
-      if (clicked && opts.log) {
-        console.log(opts.log);
-      }
-      return clicked;
-    }
-    return false;
-  }
 
   /* ------------- 手势 ------------- */
 
@@ -297,60 +239,82 @@
     return null;
   }
 
-  /* ------------- 图像匹配 ------------- */
+  /* ------------- 文本节点探测（供业务模块复用） ------------- */
+
   /**
-   * 在指定区域内匹配模板图片
-   * @param {Image} screenImg - 屏幕截图
-   * @param {string} templatePath - 模板图片路径（相对路径）
-   * @param {Array} region - [x1, y1, x2, y2]
-   * @param {number} threshold - 匹配阈值 0-1，默认 0.7
-   * @returns {Object|null} 匹配结果 {x, y, similarity}
+   * 采集屏幕上的可见文本节点（UiObject），过滤空白文本与无效 bounds
+   * @param {object} [opts]
+   * @param {string|RegExp} [opts.pattern] - textMatches 正则，默认 /.+/
+   * @param {number} [opts.timeout] - 不传则立即 find()，传入则等待指定毫秒
+   * @returns {Array} UiObject[]
    */
-  function matchImage(screenImg, templatePath, region, threshold) {
-    threshold = threshold || 0.7;
-    var tpl = images.read(templatePath);
-    if (!tpl) {
-      log("模板加载失败: " + templatePath);
-      return null;
+  function collectTextObjects(opts) {
+    opts = opts || {};
+    const matcher = textMatches(opts.pattern || ".+");
+    const arr = typeof opts.timeout === "number" ? matcher.find(opts.timeout) : matcher.find();
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const o = arr[i];
+      if (!String(o.text() || "").trim()) continue;
+      const b = o.bounds();
+      if (!b || b.right <= b.left || b.bottom <= b.top) continue;
+      out.push(o);
     }
-
-    var findRegion = [region[0], region[1], region[2] - region[0], region[3] - region[1]];
-    var result = images.findImage(screenImg, tpl, {
-      region: findRegion,
-      threshold: threshold,
-    });
-
-    tpl.recycle();
-    return result;
+    return out;
   }
 
   /**
-   * 截屏并检测区域内是否有指定模板图片
-   * @param {string} templatePath - 模板图片路径（相对路径）
-   * @param {Array} region - [x1, y1, x2, y2]
-   * @param {number} threshold - 匹配阈值 0-1，默认 0.7
-   * @returns {Object|null} 匹配结果 {x, y, similarity}
+   * 在 anchor 同行找匹配文本的节点；用于从按钮反推同行的任务名/描述
+   * @param {object} anchor - 参考 UiObject，必须有 bounds()
+   * @param {object} opts
+   * @param {string|RegExp} opts.pattern - 目标文本正则
+   * @param {number} [opts.rowTol=20] - 纵向容差（相对 anchor 上下边界）
+   * @param {boolean} [opts.left=false] - 要求目标右边界不超过 anchor 左边界 + 10
+   * @param {number} [opts.timeout=500] - 查找超时
+   * @returns {object|null} UiObject
    */
-  function captureAndMatch(templatePath, region, threshold) {
-    var screenImg = images.captureScreen();
-    if (!screenImg) {
-      log("截图失败");
-      return null;
+  function findNearbyText(anchor, opts) {
+    opts = opts || {};
+    const ab = anchor && typeof anchor.bounds === "function" ? anchor.bounds() : null;
+    if (!ab) return null;
+    const rowTol = typeof opts.rowTol === "number" ? opts.rowTol : 20;
+    const timeout = typeof opts.timeout === "number" ? opts.timeout : 500;
+    const nodes = collectTextObjects({ pattern: opts.pattern, timeout: timeout });
+    for (let i = 0; i < nodes.length; i++) {
+      const b = nodes[i].bounds();
+      const ny = (b.top + b.bottom) / 2;
+      if (ny < ab.top - rowTol || ny > ab.bottom + rowTol) continue;
+      if (opts.left && b.right > ab.left + 10) continue;
+      return nodes[i];
     }
-    var result = matchImage(screenImg, templatePath, region, threshold);
-    screenImg.recycle();
-    return result;
+    return null;
+  }
+
+  /**
+   * 深度优先在子树中找第一个满足条件的节点（含根节点）
+   * @param {object} node - 根节点
+   * @param {function(object):boolean} predicate - 命中判据
+   * @returns {object|null} UiObject
+   */
+  function findDescendant(node, predicate) {
+    if (!node || typeof predicate !== "function") return null;
+    if (predicate(node)) return node;
+    const children = typeof node.children === "function" ? node.children() : [];
+    for (let i = 0; i < children.length; i++) {
+      const found = findDescendant(children[i], predicate);
+      if (found) return found;
+    }
+    return null;
   }
 
   module.exports = {
     findText,
-    findElementByText,
     tap,
     tapText,
-    waitForText,
     drag,
     dragUntilVisible,
-    matchImage,
-    captureAndMatch,
+    collectTextObjects,
+    findNearbyText,
+    findDescendant,
   };
 })();

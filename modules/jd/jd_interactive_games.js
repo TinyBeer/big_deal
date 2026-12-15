@@ -1,8 +1,15 @@
+/*
+ * 整个模块体包在 IIFE 里：AutoJs6 的 jvm-npm 会把模块顶层 const / function 泄漏到
+ * 调用方作用域，多个模块同名声明（如 run）会直接报「变量重复声明」。
+ */
+(function () {
+
 /* import */
 
 const { waitUntil } = require("../lib/flow");
 const { longWait, sleepTier } = require("../lib/wait");
-const { tap } = require("../lib/ui");
+const uiLib = require("../lib/ui");
+const { tap } = uiLib;
 const { size: getScreenSize } = require("../lib/screen");
 const { info, debug } = require("../lib/logger");
 
@@ -212,22 +219,12 @@ function getBrowseButtons(onlyVisible) {
 
 /* 用同行左侧的任务名标识任务，列表重排后仍能找到同一个按钮 */
 function getTaskName(btn) {
-  let b = btn.bounds();
-  if (!b) {
-    return "";
-  }
-  let names = textMatches(".*\\(\\d+/\\d+\\).*").find(500);
-  for (let i = 0; i < names.length; i++) {
-    let nb = names[i].bounds();
-    if (!nb) {
-      continue;
-    }
-    let ny = (nb.top + nb.bottom) / 2;
-    if (ny >= b.top - 20 && ny <= b.bottom + 20 && nb.right <= b.left + 10) {
-      return names[i].text().replace(/\(\d+\/\d+\).*/, "");
-    }
-  }
-  return "";
+  let n = uiLib.findNearbyText(btn, {
+    pattern: ".*\\(\\d+/\\d+\\).*",
+    timeout: 500,
+    left: true,
+  });
+  return n ? n.text().replace(/\(\d+\/\d+\).*/, "") : "";
 }
 
 /* 掼蛋游戏需要连续两次返回键才能退出；只认"掼蛋"，避免宽泛关键字误判其它任务 */
@@ -237,23 +234,16 @@ function isGuandanTask(name) {
 
 /* 从任务卡片中"浏览X秒"的描述读出所需浏览秒数；读不到返回 0 */
 function getBrowseSeconds(btn) {
-  let b = btn.bounds();
-  if (!b) {
+  let d = uiLib.findNearbyText(btn, {
+    pattern: "浏览\\d+秒",
+    timeout: 500,
+    left: true,
+  });
+  if (!d) {
     return 0;
   }
-  let descs = textMatches("浏览\\d+秒").find(500);
-  for (let i = 0; i < descs.length; i++) {
-    let db = descs[i].bounds();
-    if (!db) {
-      continue;
-    }
-    let dy = (db.top + db.bottom) / 2;
-    if (dy >= b.top - 20 && dy <= b.bottom + 20 && db.right <= b.left + 10) {
-      let m = /(\d+)/.exec(descs[i].text());
-      return m ? parseInt(m[1], 10) : 0;
-    }
-  }
-  return 0;
+  let m = /(\d+)/.exec(d.text());
+  return m ? parseInt(m[1], 10) : 0;
 }
 
 /* 任务描述命中任意关键字就跳过 */
@@ -342,3 +332,4 @@ function browseTasks() {
 module.exports = {
   run,
 };
+})();

@@ -14,6 +14,7 @@
    */
 
   const flowWait = require("./wait");
+  const logger = require("./logger");
 
   /**
    * 条件等待
@@ -119,21 +120,31 @@
 
     if (keepAwake) {
       device.keepScreenOn();
-      console.log("已开启屏幕常亮");
+      logger.debug("已开启屏幕常亮");
     }
 
-    let message = label + "任务已完成";
+    let ok = true;
     try {
       return fn();
     } catch (e) {
-      console.log(label + " failed: " + e);
-      message = label + "任务失败";
+      ok = false;
+      logger.debug(label + " failed: " + e);
     } finally {
       if (keepAwake) {
         device.cancelKeepingAwake();
-        console.log("已关闭屏幕常亮");
+        logger.debug("已关闭屏幕常亮");
       }
-      notice(label, message);
+      /* 通知不能打断任务收尾；logger 的 info/error 已包含 console + toast */
+      try {
+        const message = label + (ok ? "任务已完成" : "任务失败");
+        if (ok) {
+          logger.info(message);
+        } else {
+          logger.error(message);
+        }
+      } catch (e) {
+        console.log("notify failed: " + e);
+      }
     }
   }
 

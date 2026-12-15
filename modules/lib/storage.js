@@ -34,18 +34,8 @@
     return sto.get(name);
   }
 
-  /**
-   * 删除一项配置
-   * @param {string} name - 键名
-   */
-  function removeConfig(name) {
-    let sto = storages.create(STORAGE_NAME);
-    sto.remove(name);
-  }
-
   module.exports = {
     storeConfig,
     loadConfig,
-    removeConfig,
   };
 })();

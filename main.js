@@ -5,6 +5,7 @@ auto();
 
 const { runTask } = require("./modules/lib/flow");
 const { storeConfig, loadConfig } = require("./modules/lib/storage");
+const { getTimeToTarget, preciseSleep } = require("./modules/lib/wait");
 const logger = require("./modules/lib/logger");
 
 const LOG_LEVEL_KEYS = ["debug", "info", "warn", "error"];
@@ -64,8 +65,7 @@ ui.layout(
           <text text="京东商城" textSize="14sp" textColor={C.text} textStyle="bold" />
         </horizontal>
         <horizontal marginTop="8" w="*">
-          <button id="jd" text="京东" w="0" h="38" layout_weight="1" textSize="12sp" />
-          <button id="jdbrowse" text="浏览领豆" w="0" h="38" layout_weight="1" textSize="12sp" marginLeft="6" />
+          <button id="jdbrowse" text="浏览领豆" w="0" h="38" layout_weight="1" textSize="12sp" />
           <button id="jdig" text="京东游戏" w="0" h="38" layout_weight="1" textSize="12sp" marginLeft="6" />
         </horizontal>
       </vertical>
@@ -153,7 +153,7 @@ function tintCheck(id) {
 rounded("cardJrGames", C.inset, 10, C.border, 1);
 
 [
-  "jd", "jdbrowse", "jdig", "save", "exit", "igrun",
+  "jdbrowse", "jdig", "save", "exit", "igrun",
 ].forEach((id) => {
   rounded(id, id === "igrun" ? C.primaryDark : C.btn, 10, id === "igrun" ? null : C.btnBorder, 1);
   ui[id].setTextColor(color(C.text));
@@ -180,7 +180,6 @@ LOG_LEVEL_KEYS.forEach((key) => {
 });
 selectLogLevel(LOG_LEVEL_KEYS[initialLevelIdx], true);
 
-ui.jd.click(() => startTask(require("./modules/jd/jd").run, "京东"));
 ui.jdbrowse.click(() =>
   startTask(require("./modules/jd/jd_browse_common").runAuto, "通用浏览领豆"),
 );
@@ -190,27 +189,24 @@ ui.jdig.click(() =>
 ui.save.click(() => startTask(require("./modules/jdjr/jdjr_save_center").run, "省钱中心"));
 ui.igrun.click(() => {
   startTask(() => {
-    const { info } = require("./modules/lib/logger");
-    const { getTimeToTarget } = require("./modules/lib/wait");
-    const { preciseSleep } = require("./modules/lib/wait");
-    const ig = require("./modules/jdjr/jdjr_interactive_games");
+    const jrGames = require("./modules/jdjr/jdjr_interactive_games");
 
     // 获取选中的分区
     let selectedSections = getSelectedSections();
     if (selectedSections.length === 0) {
-      info("未选择分区，已取消");
+      logger.info("未选择分区，已取消");
       return;
     }
-    console.log(`selected sections: ${selectedSections.join("、")}`);
+    logger.debug(`selected sections: ${selectedSections.join("、")}`);
 
     // 定时执行
-    if (ui.igtimer.checked) {
+    if (ui.igtimer.isChecked()) {
       const waitTime = getTimeToTarget(0, 5);
       preciseSleep(waitTime, true);
     }
 
     // 执行游戏
-    ig.run(ui.igtest.checked, selectedSections);
+    jrGames.run(ui.igtest.isChecked(), selectedSections);
   }, "金融游戏");
 });
 

@@ -1,8 +1,15 @@
+/*
+ * 整个模块体包在 IIFE 里：AutoJs6 的 jvm-npm 会把模块顶层 const / function 泄漏到
+ * 调用方作用域，多个模块同名声明（如 run）会直接报「变量重复声明」。
+ */
+(function () {
+
 const { findEntry } = require("./jdjr_utils");
 const { backN, doubleBackN } = require("../lib/flow");
 const { longWait, mediumWait, shortWait } = require("../lib/wait");
 const { dragUntilVisible } = require("../lib/ui");
 const { size: getScreenSize } = require("../lib/screen");
+const { debug } = require("../lib/logger");
 
 function run() {
   // launch app：仅将京东金融切到前台，任务页面由用户提前进入
@@ -21,11 +28,11 @@ function run() {
 }
 
 function saveMore() {
-  console.log("京东金融 赚钱更多京豆 ...");
+  debug("京东金融 赚钱更多京豆 ...");
   let backCnt = 0;
   let signEntry = text("签到").findOne(1000);
   if (!signEntry) {
-    console.log("missing sign entry, skip");
+    debug("missing sign entry, skip");
     return false;
   }
 
@@ -48,7 +55,7 @@ function saveMore() {
   });
 
   if (!saveMoreEntry) {
-    console.log("missing save more entery, skip...");
+    debug("missing save more entery, skip...");
     backN(backCnt);
     return false;
   }
@@ -122,7 +129,7 @@ function gotoTaskList() {
     if (!obj) {
       break;
     }
-    console.log("found", obj.text());
+    debug("found " + obj.text());
 
     let task = null;
     for (let idx = 0; idx < taskList.length; idx++) {
@@ -133,12 +140,12 @@ function gotoTaskList() {
     }
 
     if (!task) {
-      console.log("task not in list, use default config:", obj.text());
+      debug("task not in list, use default config: " + obj.text());
       task = { name: obj.text(), jd: false, delay: 15 };
     }
 
     find = true;
-    console.log(task.name, "...");
+    debug(task.name + " ...");
     let entry = findEntry(task.name, { partial: true, depth: 3, timeout: 50 });
     click(entry.center());
     shortWait();
@@ -176,3 +183,4 @@ function isInSaveMoney() {
 module.exports = {
   run,
 };
+})();

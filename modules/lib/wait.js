@@ -39,22 +39,6 @@
     return ms;
   }
 
-  /**
-   * 覆盖某个档位的时长（运行期调整节奏用，例如低端机整体放慢）
-   * @param {"mini"|"short"|"medium"|"long"} name
-   * @param {number} ms
-   */
-  function setTier(name, ms) {
-    if (typeof TIERS[name] !== "number") {
-      throw new Error("unknown wait tier: " + name);
-    }
-    TIERS[name] = ms;
-  }
-
-  function tierOf(name) {
-    return TIERS[name];
-  }
-
   /* 固定档位的便捷包装（保留旧名，业务侧大量在用） */
 
   function miniWait() {
@@ -138,8 +122,6 @@
   module.exports = {
     /* 档位 */
     sleepTier,
-    setTier,
-    tierOf,
     miniWait,
     shortWait,
     mediumWait,

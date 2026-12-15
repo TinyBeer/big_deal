@@ -1,4 +1,11 @@
+/*
+ * 整个模块体包在 IIFE 里：AutoJs6 的 jvm-npm 会把模块顶层 const / function 泄漏到
+ * 调用方作用域，多个模块同名声明（如 sc）会直接报「变量重复声明」。
+ */
+(function () {
+
 const { size: getScreenSize } = require("../lib/screen");
+const uiLib = require("../lib/ui");
 
 let sc = null;
 
@@ -49,22 +56,20 @@ function findEntry(name, opts) {
 }
 
 function findGotoButton(parent) {
-  for (let idx = 0; idx < parent.children().length; idx++) {
-    let child = parent.children()[idx];
-    if (child.text() === "去完成" || child.text() == "继续完成") {
-      return child;
-    }
-    if (child.childCount() != 0) {
-      let ch = findGotoButton(child);
-      if (ch) {
-        return ch;
-      }
-    }
+  if (!parent) return;
+  let isGoto = function (n) {
+    let t = n.text();
+    return t === "去完成" || t === "继续完成";
+  };
+  let children = parent.children();
+  for (let idx = 0; idx < children.length; idx++) {
+    let found = uiLib.findDescendant(children[idx], isGoto);
+    if (found) return found;
   }
   return;
 }
 
 module.exports = {
   findEntry,
-  findGotoButton,
 };
+})();

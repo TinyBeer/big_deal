@@ -15,6 +15,7 @@
  */
 (function () {
   const logger = require("../lib/logger");
+  const uiLib = require("../lib/ui");
 
   const JD_PKG = "com.jingdong.app.mall";
 
@@ -78,16 +79,12 @@
 
   /* 采集所有可见文本节点（统一成坐标 + 文本，避免依赖 UiObject.center 差异） */
   function collectNodes() {
+    let arr = uiLib.collectTextObjects();
     let out = [];
-    let arr = textMatches(".+").find();
     for (let i = 0; i < arr.length; i++) {
-      let o = arr[i];
-      let t = String(o.text() || "").trim();
-      if (!t) continue;
-      let b = o.bounds();
-      if (!b || b.right <= b.left || b.bottom <= b.top) continue;
+      let b = arr[i].bounds();
       out.push({
-        text: t,
+        text: String(arr[i].text() || "").trim(),
         x: Math.round((b.left + b.right) / 2),
         y: Math.round((b.top + b.bottom) / 2),
       });
