@@ -66,6 +66,33 @@ def safe_click_endpoint(grid, a, b, template):
     return None
 
 
+def slide_click_target(grid, mv):
+    """滑动落点存在多个同牌可消目标时，返回需补点的目标牌坐标，否则 None。
+
+    手势终点（落点）为 src + dir×steps。落点处若能同时消多张同牌，游戏会进入
+    手动选择，需在滑动结束后点击目标牌消除歧义。判定按滑动后的盘面（源牌与
+    经过路径已变空）统计目标；宁可多算（多补一次点落在空格无害），漏判会卡住。
+    """
+    dirs = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+    dc, dr = dirs[mv["dir"]]
+    steps = max(1, int(mv.get("steps", 1)))
+    sc, sr = mv["src"]
+    land = (sc + dc * steps, sr + dr * steps)
+    tpl = mv.get("template") or grid[sr][sc]["template"]
+    # 滑动后源牌与其经过的路径都变空，按该盘面判定落点的可消目标，
+    # 避免把源牌原位误算成歧义目标（否则几乎每个滑动都会被标记）。
+    after = [row[:] for row in grid]
+    for i in range(steps):
+        c, r = sc + dc * i, sr + dr * i
+        if 0 <= r < len(grid) and 0 <= c < len(grid[0]):
+            after[r][c] = dict(grid[r][c], empty=True, template=None)
+        else:
+            break
+    if len(targets_of(after, land, tpl)) > 1:
+        return mv["dst"]
+    return None
+
+
 def adjacent_pairs(grid):
     """同行/同列两张同牌，中间无其他牌（紧邻或隔着空格），可点击消除。
     返回 [(a,b,t), ...]，a/b=(c,r)。"""
@@ -222,6 +249,11 @@ def slide_moves(grid):
                             out.append({"src": src, "dst": dst, "template": t,
                                         "dir": "down" if dr > 0 else "up",
                                         "steps": steps, "via": "empty"})
+    # 落点多目标歧义：标记需在滑动后补点的目标牌，供执行器消歧义
+    for mv in out:
+        click_at = slide_click_target(grid, mv)
+        if click_at:
+            mv["click_at"] = click_at
     return out
 
 

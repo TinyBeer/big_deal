@@ -29,9 +29,10 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from common.screen import grab  # noqa: E402
-from common.adb import tap, swipe  # noqa: E402
+from common.adb import tap, swipe, swipe_duration  # noqa: E402
 from mahjong_vision import load_templates, analyze, annotate, detect_dialog  # noqa: E402
 from mahjong_simulator import grid_of, apply_move, grid_diff  # noqa: E402
+from mahjong_logic import slide_click_target  # noqa: E402
 
 OUT = os.path.join(ROOT, "outputs", "mahjong", "calibrate")
 
@@ -45,7 +46,7 @@ def to_grid_positions(mv):
     return out
 
 
-def execute(mv, xs, ys, device):
+def execute(mv, xs, ys, device, grid=None):
     step_x = abs(xs[1] - xs[0]) if len(xs) > 1 else 100.0
     step_y = abs(ys[1] - ys[0]) if len(ys) > 1 else 104.0
     if mv["type"] == "click":
@@ -59,7 +60,14 @@ def execute(mv, xs, ys, device):
         steps = max(1, int(mv.get("steps", 1)))
         tx = x + dc * step_x * steps
         ty = y + dr * step_y * steps
-        swipe(x, y, tx, ty, 400, serial=device)
+        swipe(x, y, tx, ty, swipe_duration(x, y, tx, ty), serial=device)
+        click_at = mv.get("click_at")
+        if click_at is None and grid is not None:
+            click_at = slide_click_target(grid, mv)
+        if click_at:
+            time.sleep(0.15)
+            tap(xs[click_at[0]], ys[click_at[1]], serial=device)
+            print("滑动后点击目标牌消歧义:", click_at)
 
 
 def render(grid, xs, ys, tpls, template_names, path):
@@ -126,7 +134,7 @@ def main():
     predicted, tpl, yellow = apply_move(grid, mv)
     xs, ys = before["xs"], before["ys"]
 
-    execute(mv, xs, ys, args.device)
+    execute(mv, xs, ys, args.device, grid)
     time.sleep(args.delay)
     after_img = grab(args.device, check=True)
     cv2.imwrite(os.path.join(OUT, "actual.png"), after_img)

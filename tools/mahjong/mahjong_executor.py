@@ -17,7 +17,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from common.screen import grab  # noqa: E402
-from common.adb import tap, swipe  # noqa: E402
+from common.adb import tap, swipe, swipe_duration  # noqa: E402
 from mahjong_vision import (load_templates, analyze_stable,
                             detect_dialog)  # noqa: E402
 from mahjong_simulator import grid_of, grid_signature, signature_diff  # noqa: E402
@@ -30,7 +30,14 @@ def exec_gesture(mv, device):
         tap(int(round(from_xy[0])), int(round(from_xy[1])), serial=device)
     else:
         to_xy = mv["to"]
-        swipe(from_xy[0], from_xy[1], to_xy[0], to_xy[1], 400, serial=device)
+        duration = swipe_duration(from_xy[0], from_xy[1], to_xy[0], to_xy[1])
+        print("  滑动时长 %dms" % duration)
+        swipe(from_xy[0], from_xy[1], to_xy[0], to_xy[1], duration, serial=device)
+        follow = mv.get("follow_click")
+        if follow:
+            time.sleep(0.15)  # 等滑动动画稳定，再点目标牌消歧义
+            tap(follow[0], follow[1], serial=device)
+            print("  滑动后点击目标牌消歧义 %s" % (follow,))
 
 
 def run(plan, tpls, device, after_delay=0.8, dry_run=False,

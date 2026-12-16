@@ -4,6 +4,7 @@
 把各游戏 auto 脚本里重复的 adb tap / keyevent / uiautomator dump 收敛到这里。
 业务判定（返回哪些文案、何时点返回）仍留在各脚本。
 """
+import math
 import re
 import subprocess
 import time
@@ -11,6 +12,13 @@ import xml.etree.ElementTree as ET
 
 UI_XML = "/sdcard/window.xml"
 _UI_CACHE = {}  # serial -> (读取时间, 控件树)；同一轮里多次查文案不必反复 dump
+
+# 滑动时长标定：短距离沿用基准值，长距离按超出部分线性增加。
+# 游戏把过快的长距离拖动识别为无效划动（成功率低），放慢可稳定触发。
+SWIPE_BASE_MS = 400
+SWIPE_FREE_PX = 150   # 约一格多，该距离内不加时
+SWIPE_MS_PER_PX = 1.0
+SWIPE_MAX_MS = 1200
 
 
 def adb_prefix(serial=None):
@@ -34,7 +42,18 @@ def tap_touch(x, y, serial=None, check=False):
     return tap(x, y, serial=serial, touch=True, check=check)
 
 
-def swipe(x1, y1, x2, y2, duration=400, serial=None, touch=False, check=False):
+def swipe_duration(x1, y1, x2, y2):
+    """按手势距离计算 adb swipe 时长（毫秒）。
+
+    150px 内沿用 400ms；超出部分每像素 +1ms，上限 1200ms。
+    例如 1 格(~100px) 仍为 400ms，7 格(~700px) 约 950ms。
+    """
+    distance = math.hypot(float(x2) - float(x1), float(y2) - float(y1))
+    extra = max(0.0, distance - SWIPE_FREE_PX)
+    return int(min(SWIPE_MAX_MS, SWIPE_BASE_MS + extra * SWIPE_MS_PER_PX))
+
+
+def swipe(x1, y1, x2, y2, duration=SWIPE_BASE_MS, serial=None, touch=False, check=False):
     """从 (x1,y1) 拖动到 (x2,y2)，duration 毫秒。"""
     cmd = adb_prefix(serial) + ["shell", "input"]
     if touch:

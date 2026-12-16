@@ -225,6 +225,8 @@ def build_optimal_plan(board, beam_width=16, checkpoint_every=10):
                          round(y + vec[1] * steps, 1))
             out["from"] = (round(x, 1), round(y, 1))
             out["steps"] = steps
+            if mv.get("click_at"):
+                out["follow_click"] = px(mv["click_at"])
         moves.append(out)
     # 生成检查点：每 checkpoint_every 步执行后的预期盘面签名。
     # 黄底消除是随机连锁、无法精确模拟，遇到即停止生成后续检查点。
@@ -282,6 +284,8 @@ def build_plan(board, max_steps=50):
                          round(y + vec[1] * steps, 1))
             out["from"] = (round(x, 1), round(y, 1))
             out["steps"] = steps
+            if m.get("click_at"):
+                out["follow_click"] = px(m["click_at"])
         moves.append(out)
     return {"reason": bp["reason"], "count": len(moves), "moves": moves,
             "geometry": {"xs": [round(float(v), 1) for v in xs],
