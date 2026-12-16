@@ -15,7 +15,6 @@
  */
 (function () {
   const logger = require("../lib/logger");
-  const uiLib = require("../lib/ui");
 
   const JD_PKG = "com.jingdong.app.mall";
 
@@ -77,14 +76,24 @@
     logger.info("[通用浏览] " + msg);
   }
 
-  /* 采集所有可见文本节点（统一成坐标 + 文本，避免依赖 UiObject.center 差异） */
+  /* 采集所有可见文本节点（统一成坐标 + 文本，避免依赖 UiObject.center 差异）。
+   * 京东 H5 面板上 textMatches(".+") 会把 WebView 自身文本重复返回数百份，
+   * 改用按 TextView 类名采集，实测能拿到 H5 子节点的真实文本。 */
   function collectNodes() {
-    let arr = uiLib.collectTextObjects();
+    let arr = [];
+    try {
+      arr = className("android.widget.TextView").find();
+    } catch (e) {
+      logger.debug("[通用浏览] collectNodes failed: " + e);
+    }
     let out = [];
     for (let i = 0; i < arr.length; i++) {
+      let t = String(arr[i].text() || "").trim();
+      if (!t) continue;
       let b = arr[i].bounds();
+      if (!b || b.right <= b.left || b.bottom <= b.top) continue;
       out.push({
-        text: String(arr[i].text() || "").trim(),
+        text: t,
         x: Math.round((b.left + b.right) / 2),
         y: Math.round((b.top + b.bottom) / 2),
       });
@@ -92,12 +101,11 @@
     return out;
   }
 
+  /* 京东 H5 面板上 textMatches(".+") 会把 WebView 自身文本重复返回，
+   * 标题/按钮一律用精确查找判定（实测 text/textContains 可靠）。 */
   function panelVisible(P) {
-    let ns = collectNodes();
-    for (let i = 0; i < ns.length; i++) {
-      for (let j = 0; j < P.titles.length; j++) {
-        if (ns[i].text.indexOf(P.titles[j]) >= 0) return true;
-      }
+    for (let j = 0; j < P.titles.length; j++) {
+      if (textContains(P.titles[j]).findOnce()) return true;
     }
     return false;
   }
@@ -238,27 +246,24 @@
 
   /* 自动识别当前面板：按标题 + 该面板的任务按钮文案。
    * 不依赖是否存在可执行任务——面板打开但任务已做完也应识别成功。 */
-  function detectProfile() {
-    let ns = collectNodes();
-    let texts = [];
-    for (let i = 0; i < ns.length; i++) texts.push(ns[i].text);
-
-    for (let key in PROFILES) {
-      let P = PROFILES[key];
-      let titleOk = false;
-      for (let i = 0; i < P.titles.length && !titleOk; i++) {
-        for (let j = 0; j < texts.length; j++) {
-          if (texts[j].indexOf(P.titles[i]) >= 0) {
-            titleOk = true;
-            break;
-          }
+  function detectProfile(ms) {
+    let deadline = Date.now() + (typeof ms === "number" ? ms : 0);
+    while (true) {
+      for (let key in PROFILES) {
+        let P = PROFILES[key];
+        let titleOk = false;
+        for (let i = 0; i < P.titles.length && !titleOk; i++) {
+          if (textContains(P.titles[i]).findOnce()) titleOk = true;
+        }
+        if (!titleOk) continue;
+        // 标题命中后，只要出现该面板任一按钮文案即确认（五金城/看病买药同标题，靠按钮区分）
+        for (let i = 0; i < P.buttons.length; i++) {
+          if (text(P.buttons[i]).findOnce()) return key;
         }
       }
-      if (!titleOk) continue;
-      // 标题命中后，只要出现该面板任一按钮文案即确认（五金城/看病买药同标题，靠按钮区分）
-      for (let i = 0; i < P.buttons.length; i++) {
-        if (texts.indexOf(P.buttons[i]) >= 0) return key;
-      }
+      // H5 面板恢复前台后文本节点可能才逐步渲染，留一段时间反复探测
+      if (Date.now() >= deadline) break;
+      sleep(500);
     }
     return null;
   }
@@ -336,11 +341,12 @@
   }
 
   function runAuto() {
-    if (!bringJDToFront()) {
+    // 已在京东时不要再 launchApp，否则会把当前面板重新调度、H5 文本短时不可读
+    if (currentPkg() !== JD_PKG && !bringJDToFront()) {
       toast("无法将京东调到前台");
       return 0;
     }
-    let key = detectProfile();
+    let key = detectProfile(15000);
     if (!key) {
       toast("未识别到任务面板，请先打开后再运行");
       return 0;
