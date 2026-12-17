@@ -174,9 +174,15 @@ function findPlayButton(obj) {
 }
 
 function findTextInChildren(obj, name) {
-  return uiLib.findDescendant(obj, function (n) {
-    return n.text() === name;
-  });
+  // 用 var 递归，避开 uiLib.findDescendant 在 Rhino 下 const/let 递归失效的问题
+  if (!obj) return null;
+  if ((obj.text() || "").trim() === name) return obj;
+  var children = obj.children();
+  for (var i = 0; i < children.length; i++) {
+    var found = findTextInChildren(children[i], name);
+    if (found) return found;
+  }
+  return null;
 }
 
 /* 退出小游戏：两次 back 优先，无效再点左上角返回按钮 */
