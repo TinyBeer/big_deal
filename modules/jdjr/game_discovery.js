@@ -5,7 +5,6 @@
 (function () {
 
 const { debug, warn } = require("../lib/logger");
-const uiLib = require("../lib/ui");
 
 // 分区定义
 const SECTIONS = {
@@ -115,11 +114,15 @@ function filterTasksBySection(sections) {
   return filteredTasks;
 }
 
-/** 判断节点子树里是否有指定文本 */
+/** 判断节点子树里是否有指定文本（用 var 递归，避开 Rhino 下 const/let 递归变量被覆盖的陷阱） */
 function hasDescendantText(node, t) {
-  return !!uiLib.findDescendant(node, function (n) {
-    return (n.text() || "").trim() === t;
-  });
+  if (!node) return false;
+  if ((node.text() || "").trim() === t) return true;
+  var children = node.children();
+  for (var i = 0; i < children.length; i++) {
+    if (hasDescendantText(children[i], t)) return true;
+  }
+  return false;
 }
 
 /* ===== 分区游戏名：纯 UI 层级动态发现（不看坐标/尺寸/屏幕） =====
@@ -131,10 +134,9 @@ function hasDescendantText(node, t) {
  * 注意：一律用 var——Rhino 模块作用域下递归闭包 IIFE 里的 let/const 会让发现只命中第一张卡。
  */
 
-/** 找指定标题的第一个节点 */
+/** 找指定标题的第一个节点（WebView 渲染有延迟，轮询等待标题出现） */
 function dynTitleNode(titleText) {
-  var col = text(titleText).find();
-  return col.size() > 0 ? col.get(0) : null;
+  return text(titleText).findOne(2000);
 }
 
 /** 从标题上溯：第一个子树含「去玩」的祖先 = 分区容器 */
