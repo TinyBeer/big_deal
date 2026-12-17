@@ -22,7 +22,7 @@ const tasksBySection = {
   [SECTIONS.HOT]: [
     // { name: "拯救蜜蜂狗", dur_m: 15 },
     // { name: "螺丝大师", dur_m: 15 },
-    { name: "货运大师", dur_m: 15 },
+    // { name: "货运大师", dur_m: 15 },
     { name: "雀神来也", dur_m: 60 },
     { name: "解压硬币", dur_m: 15 },
     { name: "货柜趣消除", dur_m: 15 },

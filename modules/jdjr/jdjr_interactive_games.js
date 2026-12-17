@@ -8,8 +8,12 @@
 
 const { backN, doubleBackN } = require("../lib/flow");
 const { longWait, preciseSleep, shortWait } = require("../lib/wait");
-const { debug, warn, error } = require("../lib/logger");
+const { debug, info, warn, error } = require("../lib/logger");
 const uiLib = require("../lib/ui");
+const screen = require("../lib/screen");
+
+// 京东金融小游戏标题栏左上角返回箭头（1080x2400 截图实测中心约 60,164）
+const GAME_BACK_RATIO = { x: 0.056, y: 0.068 };
 
 const discovery = require("./game_discovery");
 const {
@@ -127,9 +131,7 @@ function workWithName(objList, isTest) {
       click(entryPos);
       // }
       preciseSleep(t, false);
-      back();
-      back();
-      sleep(2000);
+      exitGameToLobby();
     }
   }
 }
@@ -175,6 +177,54 @@ function findTextInChildren(obj, name) {
   return uiLib.findDescendant(obj, function (n) {
     return n.text() === name;
   });
+}
+
+/* 退出小游戏：两次 back 优先，无效再点左上角返回按钮 */
+
+/** 是否回到了互动游戏大厅：用分区标题判断，与游戏的入口形态无关 */
+function inGameLobby() {
+  var keys = Object.keys(SECTIONS);
+  for (var i = 0; i < keys.length; i++) {
+    if (text(SECTIONS[keys[i]]).exists()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 点游戏标题栏左上角返回箭头：优先无障碍节点，拿不到再按比例坐标 */
+function tapGameBack() {
+  var node = desc("返回").findOne(300) || text("返回").findOne(300);
+  if (node && uiLib.tap(node)) {
+    return true;
+  }
+  var p = screen.px(GAME_BACK_RATIO.x, GAME_BACK_RATIO.y);
+  click(p.x, p.y);
+  return true;
+}
+
+/** 退出当前小游戏并确认回到大厅；返回是否成功 */
+function exitGameToLobby() {
+  if (inGameLobby()) {
+    return true;
+  }
+
+  // 两次 back 连发不留间隔，之后等界面响应再校验
+  back();
+  back();
+  sleep(1000);
+  if (inGameLobby()) {
+    return true;
+  }
+
+  info("两次 back 未退出，点击左上角返回按钮");
+  tapGameBack();
+  sleep(1500);
+  var reached = inGameLobby();
+  if (!reached) {
+    info("退出失败：未回到互动游戏大厅");
+  }
+  return reached;
 }
 
 //  导出函数（供其他脚本调用）
