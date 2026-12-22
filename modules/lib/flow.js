@@ -128,7 +128,7 @@
       return fn();
     } catch (e) {
       ok = false;
-      logger.debug(label + " failed: " + e);
+      logger.error(label + " 异常: " + e + (e && e.stack ? "\n" + e.stack : ""));
     } finally {
       if (keepAwake) {
         device.cancelKeepingAwake();

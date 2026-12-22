@@ -228,13 +228,17 @@
   function runOne(P, c) {
     let sec = Math.max(c.seconds + 2, MIN_BROWSE_SEC);
     log("执行 " + c.name + "，浏览 " + sec + "s");
+    logger.debug("[通用浏览] 点击任务 @" + c.x + "," + c.y);
     click(c.x, c.y);
+    logger.debug("[通用浏览] 等待浏览 " + sec + "s");
     sleep(sec * 1000 + BUFFER_MS);
+    logger.debug("[通用浏览] 浏览结束，开始返回面板");
 
     if (!backToPanel(P)) {
       log("未回到任务面板，跳过该任务");
       return false;
     }
+    logger.debug("[通用浏览] 已回到面板");
 
     // 回到面板后可能还有「领取奖励 / 开心收下」（国补多轮任务）
     for (let i = 0; i < 4; i++) {
@@ -277,11 +281,11 @@
 
     log("启动 " + P.label);
     if (currentPkg() !== JD_PKG && !bringJDToFront()) {
-      toast("无法将京东调到前台");
+      logger.info("无法将京东调到前台");
       return 0;
     }
     if (!waitPanel(P, 20000)) {
-      toast("请先打开" + P.label + "任务面板");
+      logger.info("请先打开" + P.label + "任务面板");
       return 0;
     }
 
@@ -301,6 +305,7 @@
       }
 
       let cands = findCandidates(P);
+      logger.debug("[通用浏览] 第 " + round + " 轮，候选 " + cands.length + " 个");
       let picked = null;
       let retryPicked = null;
       for (let i = 0; i < cands.length; i++) {
@@ -316,17 +321,21 @@
       if (!picked) picked = retryPicked;
       if (!picked) {
         noProgress++;
+        logger.debug("[通用浏览] 无候选，noProgress=" + noProgress);
         if (noProgress >= 3) break;
         sleep(800);
         continue;
       }
       noProgress = 0;
+      logger.debug("[通用浏览] 选中任务 " + picked.name + " @" + picked.posKey);
       if (picked.posKey === lastPos) lastPosHits++;
       else {
         lastPos = picked.posKey;
         lastPosHits = 1;
       }
-      if (runOne(P, picked)) {
+      let ok = runOne(P, picked);
+      logger.debug("[通用浏览] 任务 " + (ok ? "完成" : "失败") + "：" + picked.name);
+      if (ok) {
         done++;
         delete failedAt[picked.key];
       } else {
@@ -336,19 +345,18 @@
 
     let msg = P.label + "浏览领豆完成 " + done + " 个";
     log(msg);
-    toast(msg);
     return done;
   }
 
   function runAuto() {
     // 已在京东时不要再 launchApp，否则会把当前面板重新调度、H5 文本短时不可读
     if (currentPkg() !== JD_PKG && !bringJDToFront()) {
-      toast("无法将京东调到前台");
+      logger.info("无法将京东调到前台");
       return 0;
     }
     let key = detectProfile(15000);
     if (!key) {
-      toast("未识别到任务面板，请先打开后再运行");
+      logger.info("未识别到任务面板，请先打开后再运行");
       return 0;
     }
     log("识别到面板: " + PROFILES[key].label);

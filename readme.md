@@ -58,6 +58,28 @@ big_deal/
 2. 登录京东 / 京东金融 App。
 3. 将仓库导入 AutoJS6，运行 `main.js`，在主界面点击对应任务按钮。
 
+#### 故障排查：脚本执行到一半静默停止
+
+**现象**：任务跑到某一步（常见于点击后的 `sleep` 等待期）突然停止；UI 日志停在「等待浏览 Ns」之类，没有 `异常:` 行，但末尾仍有 `已关闭屏幕常亮` / `通用浏览领豆任务已完成` 这类收尾提示，看起来像"崩了但没报错"。
+
+**根因**：AutoJS6 的脚本执行界面 `ScriptExecuteActivity` 被销毁（按返回键、上划清后台、切到别的 App 太久或系统内存回收），AutoJS 随即 `interrupt()` 脚本线程，正在 `sleep()` 的线程抛出 `ScriptInterruptedException`。该异常被 AutoJS 特殊处理、绕过 JS 的 `try/catch`，因此 `runTask` 打不出异常堆栈，只执行 finally，造成"静默停止"的假象——**不是进程被杀，也不是 OOM**。
+
+**确认方法**（adb 已连接时，只在排查时只读抓取）：
+
+```bash
+adb logcat -d | grep -iE "ScriptInterruptedException|ScriptExecuteActivity|onDestroy"
+```
+
+若看到 `ScriptExecuteActivity: onDestroy` 紧跟着 `ScriptInterruptedException`（且堆栈指向 `ScriptRuntime.sleep`），即可确认是 Activity 被回收导致线程被中断。
+
+**处理**：
+1. 在 AutoJS6 设置里开启「前台服务 / 常驻通知」，把 AutoJS 加入电池优化白名单并锁定后台，避免执行界面被回收；
+2. 脚本运行期间不要按返回键、不要上划清理后台、不要长时间切到别的 App；
+3. 需要根治时，改用 AutoJS 的「定时任务」或「浮动按钮」直接执行独立脚本，不依赖 UI 控制台的 Activity 生命周期；
+4. 内存紧张的设备上，减少 `logger.info()` 的 toast 刷屏（`info` 会 console + toast 双输出，且 `NotificationObserver` 会全程监听 toast）。
+
+> 附带经验：判断"代码是否真的同步到手机"——改完后 `adb push` 到 `/sdcard/脚本/big_deal/`，再用 `adb shell grep -c "<新日志标记>"` 核对；只看 UI 日志可能跑的还是旧代码。
+
 ### 游戏辅助工具
 
 各工具统一使用 `big_deal` conda 环境与依赖清单，安装一次即可（需 Python 3.9+、adb 已连接设备）。运行前先 `conda activate big_deal`（解释器路径随机器而异，由 `tools/common/python_env.sh` 解析；避免使用未装 cv2 的系统 `python3`）：
